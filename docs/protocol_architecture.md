@@ -1,0 +1,26 @@
+# Mesh-IoT-CryptoGuard Protocol & Security Architecture
+
+## Threat Model & Multi-Hop Constraints
+Wireless IoT mesh networks (RPL per RFC 6550 / RFC 7416, IEEE 802.15.4 / Thread) depend on intermediate nodes to forward frames across multi-hop paths. Single-layer hop encryption exposes end-to-end payloads to compromised relays, whereas pure end-to-end encryption leaves routing headers unauthenticated so a malicious relay can reset `hop_count` (sinkhole rank downgrade), inflate `ttl` (forwarding loops), amplify broadcast replay storms, or exhaust coordinator CPU with spoofed Ed25519 Sybil join floods.
+
+## Dual-Layer Wire Format (64 Bytes Overhead)
+Each frame separates immutable end-to-end metadata from mutable per-hop routing fields:
+```
++--------------------------+--------------------+-----------------------------+-------------------+
+| E2EHeader (22 B, !HHIIHQ)| HopHeader (10 B)   | AEAD Ciphertext + 16 B Tag  | Hop-Link MAC (16B)|
++--------------------------+--------------------+-----------------------------+-------------------+
+```
+1. **Immutable `E2EHeader` (22 B)**: `version (2B) || cipher_id (2B) || src_id (4B) || dst_id (4B) || epoch (2B) || seq_num (8B)`. Passed directly as AEAD Associated Data (`AAD`) for `AES_128_CCM` (RFC 8152 COSE), `AES_256_GCM` (RFC 5116), or `CHACHA20_POLY1305` (RFC 8439).
+2. **Mutable `HopHeader` (10 B)**: `prev_hop (4B) || next_hop (4B) || hop_count (1B) || ttl (1B)`. Relays update only this header (`prev_hop = self`, `hop_count += 1`, `ttl -= 1`) without touching the E2E header or ciphertext.
+3. **Pairwise Hop-Link MAC (16 B)**: Truncated `HMAC-SHA256(link_key, e2e_hdr || hop_hdr || ct_and_tag)` keyed via X25519 (RFC 7748) + HKDF-SHA256 (RFC 5869) between adjacent neighbors.
+
+## Stateful Defense-in-Depth Admission Pipeline (`MeshDefenseNode`)
+Incoming frames pass through five ordered gates before E2E decryption or forwarding:
+1. **Quarantine Short-Circuit**: Frames from neighbors marked by `RelayTrustTracker` fail immediately with `QUARANTINED_RELAY`.
+2. **Hop & TTL Bounds**: Rejects `ttl == 0` (`TTL_EXPIRED`) and out-of-range `hop_count` (`HOP_LIMIT_EXCEEDED`).
+3. **Hop-Link MAC Verification**: Rejects tampered routing headers or unauthenticated relays (`HOP_LINK_MAC_INVALID`, `UNTRUSTED_RELAY`) and increments neighbor violation counters.
+4. **O(1) Pre-AEAD Loop & Replay Cache (`BoundedDedupCache`)**: Bounded `OrderedDict` LRU keyed by `(src_id, epoch, seq_num)` drops multi-hop replay storms (`DUPLICATE_SEQ_LOOP`) and hop-count regressions (`HOP_MONOTONICITY_VIOLATION`) at Hop 1 prior to forwarding or E2E decryption.
+5. **Authenticated Forward or E2E Open**: Relays rewrap `HopHeader` and recompute the outgoing Hop-Link MAC; destinations verify the E2E AEAD tag before committing `(src_id, epoch, seq_num)` to `BoundedDedupCache` and quarantine relays on `InvalidTag`.
+
+## Pre-Ed25519 Sybil Admission Control (`SybilJoinLimiter`)
+Join requests pass stateless `HMAC-SHA256` cookie verification (`SYBIL_COOKIE_INVALID`) and trusted identity lookup (`UNTRUSTED_RELAY`) before allocating per-ID `TokenBucketLimiter` state or invoking OpenSSL Ed25519 (RFC 8032) verification.
