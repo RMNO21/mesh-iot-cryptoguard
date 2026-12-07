@@ -17,26 +17,30 @@ tondroraman83@gmail.com}
 \maketitle
 
 \begin{abstract}
-Low-power IoT mesh networks rely on intermediate nodes to forward datagrams across multiple wireless hops. Single-layer link encryption exposes payloads to compromised relays, while pure end-to-end encryption leaves hop-count and time-to-live (TTL) fields unauthenticated, enabling sinkhole rank downgrades, forwarding loops, multi-hop replay storms, and Ed25519 Sybil join floods. We present \textbf{Mesh-IoT-CryptoGuard}, pairing end-to-end AEAD (\texttt{AES-128-CCM}, \texttt{AES-256-GCM}, \texttt{ChaCha20-Poly1305}) with X25519-derived \texttt{HMAC-SHA256} Hop-Link MACs, an $O(1)$ pre-AEAD loop deduplication cache, stateless HMAC cookie Sybil filtering, and autonomous relay quarantine. On Linux \texttt{7.0.0-44-generic} with OpenSSL C primitives, 1,024~B frames seal in 7.44~$\mu$s (\texttt{AES-256-GCM}, 131.2~MiB/s), 7.97~$\mu$s (\texttt{ChaCha20-Poly1305}, 122.5~MiB/s), and 9.09~$\mu$s (\texttt{AES-128-CCM}, 107.4~MiB/s), with 4-hop \texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} delivery reaching 9,769--10,171~pkt/s. Under a 5,000-frame, 4-hop 80\% replay storm, Hop-1 deduplication blocks 4,000/4,000 replays and cuts mesh CPU time by 67.0\%--67.9\%. Stateless cookie admission blocks 1,700/1,700 (85\%) Sybil join floods prior to Ed25519 verification, and autonomous quarantine isolates a tampering relay within 3 frames to recover 99.4\% (497/500) end-to-end delivery.
+Low-power IoT mesh networks rely on intermediate nodes to forward datagrams across multiple wireless hops. Single-layer link encryption exposes payloads to compromised relays, while pure end-to-end encryption leaves hop-count and time-to-live (TTL) fields unauthenticated, enabling sinkhole rank downgrades, forwarding loops, multi-hop replay storms, and Ed25519 Sybil join floods. We present \textbf{Mesh-IoT-CryptoGuard}, pairing end-to-end AEAD (\texttt{AES-128-CCM}, \texttt{AES-256-GCM}, \texttt{ChaCha20-Poly1305}) with X25519-derived \texttt{HMAC-SHA256} Hop-Link MACs, an $O(1)$ pre-AEAD loop deduplication cache, stateless HMAC cookie Sybil filtering, authenticated Hop-Link ARQ, and Ed25519-signed relay quarantine propagation. On Linux \texttt{7.0.0-44-generic} with OpenSSL C primitives and isolated \texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} and \texttt{127.0.0.1} loopback UDP selector daemons, 1,024~B frames seal in 7.44~$\mu$s (\texttt{AES-256-GCM}, 131.2~MiB/s), 7.97~$\mu$s (\texttt{ChaCha20-Poly1305}, 122.5~MiB/s), and 9.09~$\mu$s (\texttt{AES-128-CCM}, 107.4~MiB/s). Under a 5,000-frame, 4-hop 80\% replay storm, Hop-1 deduplication blocks 4,000/4,000 replays and cuts mesh CPU time by 67.0\%--67.9\%, while stateless cookie admission eliminates 85.0\% of forged Ed25519 checks. Across Gilbert-Elliott burst fades and IEEE 802.15.4 CSMA/CA collisions, authenticated Hop-Link ARQ raises 4-hop Packet Delivery Ratio (PDR) from 59.2\% to 100.0\% under moderate fade and from 34.8\% to 98.8\% under severe fade with zero false-positive quarantines, and sustains 99.0\% (297/300) delivery under simultaneous wireless loss, relay tampering, replay storms, and forged control frames.
 \end{abstract}
 
 \begin{IEEEkeywords}
-IoT Mesh Security, AEAD, ChaCha20-Poly1305, AES-CCM, X25519, Ed25519, Sybil Defense, Sinkhole Mitigation, Self-Healing Routing.
+IoT Mesh Security, AEAD, ChaCha20-Poly1305, AES-CCM, X25519, Ed25519, Sybil Defense, CSMA/CA, Gilbert-Elliott, Self-Healing Routing.
 \end{IEEEkeywords}
 
 \section{Introduction \& Threat Model}
-Multi-hop mesh protocols such as RPL~\cite{winter2012rpl} forward sensor traffic across intermediate relays. Pure hop-by-hop encryption exposes plaintext payloads to compromised forwarders, whereas pure end-to-end AEAD leaves routing headers unprotected against rank spoofing and TTL-reset loops~\cite{tsao2015rplsecurity}. We consider an active adversary $\mathcal{A}$ controlling external radios and up to $f$ compromised relays capable of: (1) resetting \texttt{hop\_count} or inflating \texttt{ttl} to create sinkholes and loops; (2) mutating ciphertext or headers despite holding valid neighbor link keys; (3) injecting 80\% multi-hop replay storms; and (4) launching 85\% Sybil floods~\cite{josefsson2017eddsa} to exhaust Ed25519 CPU budgets.
+Multi-hop mesh protocols such as RPL~\cite{winter2012rpl} forward sensor traffic across intermediate relays. Pure hop-by-hop encryption exposes plaintext payloads to compromised forwarders, whereas pure end-to-end AEAD leaves routing headers unprotected against rank spoofing and TTL-reset loops~\cite{tsao2015rplsecurity}. Wireless channels further exhibit Gilbert-Elliott~\cite{gilbert1960capacity} burst fading and IEEE 802.15.4~\cite{ieee802154} unslotted CSMA/CA collisions, collapsing unacknowledged multi-hop PDR.
 
-\section{Dual-Layer Cryptographic Architecture}
+We consider an active adversary $\mathcal{A}$ controlling external radios and up to $f$ compromised relays capable of: (1) resetting \texttt{hop\_count} or inflating \texttt{ttl} to create sinkholes and loops; (2) mutating ciphertext or headers despite holding valid neighbor link keys; (3) injecting 35\%--80\% multi-hop replay storms; (4) launching 85\% Sybil floods~\cite{josefsson2017eddsa} to exhaust Ed25519 CPU budgets; and (5) injecting forged Hop-Link ACKs and quarantine notices.
+
+\section{Dual-Layer Protocol \& Daemon Architecture}
 Each frame partitions a 22-byte immutable \texttt{E2EHeader} (\texttt{!HHIIHQ}: version, cipher, \texttt{src\_id}, \texttt{dst\_id}, epoch, 64-bit \texttt{seq\_num}) from a 10-byte mutable \texttt{HopHeader} (\texttt{!IIBB}: \texttt{prev\_hop}, \texttt{next\_hop}, \texttt{hop\_count}, \texttt{ttl}). The \texttt{E2EHeader} serves as AEAD Associated Data for \texttt{AES-128-CCM}~\cite{schaad2017cose}, \texttt{AES-256-GCM}~\cite{mcgrew2008interface}, or \texttt{ChaCha20-Poly1305}~\cite{nir2018chacha20} with HKDF-SHA256~\cite{krawczyk2010hkdf} XOR-IV nonces. Each relay verifies and re-signs a 16-byte truncated \texttt{HMAC-SHA256} Hop-Link MAC over \texttt{E2EHeader || HopHeader || Ciphertext || E2E\_Tag} using X25519-derived~\cite{langley2016curve} pairwise link keys.
 
 \texttt{MeshDefenseNode} enforces five ordered gates prior to forwarding or E2E decryption: neighbor quarantine rejection, TTL/hop bounds, Hop-Link MAC verification, $O(1)$ \texttt{BoundedDedupCache} loop/monotonicity checks, and E2E AEAD verification. \texttt{SybilJoinLimiter} verifies a stateless 16-byte \texttt{HMAC-SHA256} cookie and trusted registry before allocating token buckets or invoking Ed25519, while \texttt{RelayTrustTracker} quarantines neighbors exceeding three integrity violations to trigger shortest-path BFS rerouting.
 
+For live multi-hop IPC, \texttt{MeshDaemonNode} executes a non-blocking \texttt{selectors.DefaultSelector} RX loop bound strictly to private \texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} paths or \texttt{127.0.0.1} UDP sockets, paired with an asynchronous TX ARQ worker. Two control frames harden the link and routing planes: (a) a 38-byte \texttt{HopAckFrame} (\texttt{!4sIIHQ16s}) authenticated by pairwise \texttt{HMAC-SHA256}; and (b) an 84-byte Ed25519-signed \texttt{QuarantineNotice} (\texttt{!4sIIQ64s}) verified against trusted peer keys. Lost-ACK retransmissions trigger \texttt{DUPLICATE\_SEQ\_LOOP} with \texttt{hop\_mac\_verified=True}, suppressing redundant forwarding while re-emitting the ACK with zero false-positive quarantines.
+
 \section{Empirical Evaluation}
-Experiments ran on Linux \texttt{7.0.0-44-generic} and Python 3.14.4 using OpenSSL C primitives and isolated \texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} links without altering host interface \texttt{wlo1}.
+Experiments ran on Linux \texttt{7.0.0-44-generic} and Python 3.14.4 using OpenSSL C primitives and isolated \texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} and \texttt{127.0.0.1} loopback UDP links without altering host interface \texttt{wlo1}.
 
 \begin{table}[htbp]
-\caption{Dual-Layer Cipher Microbenchmarks (2,000 Frames) \& 4-Hop IPC}
+\caption{Dual-Layer Cipher Microbenchmarks (2,000 Frames)}
 \begin{center}
 \begin{tabular}{llccc}
 \toprule
@@ -57,12 +61,30 @@ Experiments ran on Linux \texttt{7.0.0-44-generic} and Python 3.14.4 using OpenS
 \end{center}
 \end{table}
 
-As shown in Table~\ref{tab:ciphers}, intermediate relay re-wrapping takes 4.76--6.09~$\mu$s with zero E2E key exposure. Over 500 4-hop \texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} transmissions (256~B), end-to-end delivery reached 9,769.0~pkt/s (102.37~$\mu$s) for \texttt{AES-128-CCM}, 10,107.0~pkt/s (98.94~$\mu$s) for \texttt{AES-256-GCM}, and 10,171.3~pkt/s (98.32~$\mu$s) for \texttt{ChaCha20-Poly1305}.
+As shown in Table~\ref{tab:ciphers}, intermediate relay re-wrapping takes 4.76--6.09~$\mu$s with zero E2E key exposure. Over 500 synchronous 4-hop \texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} transmissions (256~B), delivery reached 9,769.0~pkt/s (\texttt{AES-128-CCM}), 10,107.0~pkt/s (\texttt{AES-256-GCM}), and 10,171.3~pkt/s (\texttt{ChaCha20-Poly1305}). Under an 80\% 4-hop replay storm (5,000 frames), Hop-1 \texttt{BoundedDedupCache} dropped 4,000/4,000 replays pre-AEAD, cutting mesh CPU wall time by 67.9\% (237.96~ms to 76.34~ms) on \texttt{AES-128-CCM} and 67.0\% (231.42~ms to 76.27~ms) on \texttt{ChaCha20-Poly1305}. Against an 85\% Sybil join flood (2,000 requests), \texttt{SybilJoinLimiter} blocked 1,700/1,700 forged requests prior to Ed25519 (reducing OpenSSL Ed25519 calls by 85.0\%, 45.42~ms to 39.33~ms).
 
-Under a 5,000-frame, 4-hop 80\% replay storm (1,024~B), Hop-1 \texttt{BoundedDedupCache} dropped 4,000/4,000 replays pre-AEAD, cutting mesh CPU wall time by 67.9\% (237.96~ms to 76.34~ms) on \texttt{AES-128-CCM} and 67.0\% (231.42~ms to 76.27~ms) on \texttt{ChaCha20-Poly1305}. Against an 85\% Sybil join flood (2,000 requests), \texttt{SybilJoinLimiter} blocked 1,700/1,700 spoofed requests prior to Ed25519 (reducing OpenSSL Ed25519 calls by 85.0\%, 45.42~ms to 39.33~ms, while preserving 300/300 valid joins). Finally, under active relay tampering over 500 packets, \texttt{RelayTrustTracker} quarantined Relay~4 at packet~\#3 and BFS rerouting delivered 497/500 (99.4\%) packets in 27.57~ms.
+\begin{table}[htbp]
+\caption{Gilbert-Elliott \& CSMA/CA Sweep (250 Pkts, 4 Workers, \texttt{AF\_UNIX})}
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Tier} & \textbf{No-ARQ PDR} & \textbf{ARQ PDR} & \textbf{Retries / Suppr.} & \textbf{FP} \\
+\midrule
+Mild (2\%/2\%/5\%) & 84.8\% & 100.0\% & 93 / 48 & 0 \\
+Moderate (5\%/5\%/10\%) & 59.2\% & 100.0\% & 284 / 111 & 0 \\
+Severe (10\%/8\%/15\%) & 34.8\% & 98.8\% & 463 / 173 & 0 \\
+\bottomrule
+\end{tabular}
+\label{tab:wireless}
+\end{center}
+\end{table}
+
+On clean 4-hop \texttt{MeshDaemonCluster} baselines (500 packets, 256~B), \texttt{AF\_UNIX\_DGRAM} sustained 779.8~fps (P50 1,071.8~$\mu$s, P99 1,239.2~$\mu$s) with \texttt{ChaCha20-Poly1305} (\texttt{ARQ=False}) and 375.0~fps with ARQ, while \texttt{127.0.0.1} \texttt{LOOPBACK\_UDP} reached 732.2~fps unacknowledged (\texttt{AES-256-GCM}) and 328.3~fps with ARQ. In concurrent multi-flow scaling (400 frames, \texttt{LOOPBACK\_UDP}, ARQ), throughput rose from 324.7~fps ($w=1$) to 363.5~fps ($w=8$) at 100.0\% PDR.
+
+Table~\ref{tab:wireless} demonstrates that Hop-Link ARQ restores 98.8\%--100.0\% PDR across severe Gilbert-Elliott fades and CSMA/CA collisions while \texttt{BoundedDedupCache} suppresses 48--173 duplicate retries pre-AEAD with zero false-positive quarantines. Finally, under combined moderate wireless fade, 4\% collision, 8\% ACK loss, Relay~4 tampering, 35\% replay storm, 25\% spoofed Hop-ACKs, and 20 forged quarantine notices (300 packets, \texttt{LOOPBACK\_UDP}), the cluster quarantined Relay~4 (FP=0), rejected 20/20 forged notices, blocked 321 spoofed ACKs and 554 pre-AEAD replays, and delivered 297/300 (99.0\%) packets (P50 3,859.2~$\mu$s, P99 39,139.3~$\mu$s).
 
 \section{Conclusion}
-Separating immutable E2E AEAD headers from per-hop \texttt{HMAC-SHA256} routing tags eliminates relay payload exposure and hop/TTL tampering simultaneously. Hop-1 $O(1)$ deduplication, stateless cookie Sybil filtering, and thresholded relay quarantine cut multi-hop replay CPU by 67.0\%--67.9\%, eliminate 85\% of forged Ed25519 verifications, and recover 99.4\% packet delivery under active relay compromise.
+Separating immutable E2E AEAD headers from per-hop \texttt{HMAC-SHA256} routing tags eliminates relay payload exposure and hop/TTL tampering simultaneously. Combining Hop-1 $O(1)$ deduplication, stateless cookie Sybil filtering, authenticated Hop-Link ARQ, and Ed25519-signed relay quarantine cuts multi-hop replay CPU by 67.0\%--67.9\%, eliminates 85\% of forged Ed25519 verifications, and sustains 98.8\%--100.0\% delivery across severe wireless fades and active relay compromise.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}

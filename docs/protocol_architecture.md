@@ -24,3 +24,9 @@ Incoming frames pass through five ordered gates before E2E decryption or forward
 
 ## Pre-Ed25519 Sybil Admission Control (`SybilJoinLimiter`)
 Join requests pass stateless `HMAC-SHA256` cookie verification (`SYBIL_COOKIE_INVALID`) and trusted identity lookup (`UNTRUSTED_RELAY`) before allocating per-ID `TokenBucketLimiter` state or invoking OpenSSL Ed25519 (RFC 8032) verification.
+
+## Isolated Multi-Hop Daemons, Authenticated ARQ & Quarantine Control Plane
+`MeshDaemonNode` and `MeshDaemonCluster` execute independent `selectors.DefaultSelector` event loops strictly bound to private temporary `AF_UNIX` `SOCK_DGRAM` sockets or `127.0.0.1` loopback UDP sockets so host network interfaces remain isolated:
+1. **38-Byte Authenticated Hop-Link ARQ (`HopAckFrame`)**: `magic ("MACK", 4B) || ack_src (4B) || ack_dst (4B) || epoch (2B) || seq_num (8B) || mac16 (16B)` authenticated via pairwise `HMAC-SHA256(link_key, ...)`. Because `38 < MIN_MESH_FRAME_LEN (64)`, data and control frames demultiplex unambiguously. When a returning ACK is lost over the wireless channel, retransmissions hit `DUPLICATE_SEQ_LOOP` with `hop_mac_verified == True`: the receiver suppresses redundant forwarding and E2E decryption while re-emitting the `HopAckFrame`, avoiding false-positive relay quarantines (`FP = 0`).
+2. **84-Byte Ed25519-Signed Quarantine Propagation (`QuarantineNotice`)**: `magic ("MQNT", 4B) || reporter_id (4B) || suspect_id (4B) || timestamp_ns (8B) || ed25519_sig (64B)`. Nodes verify the reporter against `trusted_ed25519_pubs` prior to updating `RelayTrustTracker.quarantined`, preventing forged quarantine DoS frames from isolating honest relays.
+3. **Non-Blocking RX/TX Split**: RX selector loops process frames, emit ACKs, and verify control messages without blocking; when `arq_enabled=True`, an asynchronous per-node TX worker manages bounded retry timers (`max_retries`, `ack_timeout_s`) via `threading.Event` wakeups.
