@@ -7,7 +7,7 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass, field
 from enum import Enum, IntEnum
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 
 MESH_PROTOCOL_VERSION: int = 0x0100
@@ -17,6 +17,18 @@ NONCE_MASK_12_STRUCT = struct.Struct("!HHQ")  # epoch (2 B) || zero (2 B) || seq
 HOP_MAC_LEN: int = 16
 AEAD_TAG_LEN: int = 16
 MAX_MESH_HOPS: int = 16
+
+HOP_ACK_MAGIC: bytes = b"MACK"
+HOP_ACK_STRUCT = struct.Struct("!4sIIHQ16s")  # magic, ack_src, ack_dst, epoch, seq_num, mac16 (38 B)
+QUARANTINE_NOTICE_MAGIC: bytes = b"MQNT"
+QUARANTINE_NOTICE_STRUCT = struct.Struct("!4sIIQ64s")  # magic, reporter_id, suspect_id, ts_ns, ed25519_sig (84 B)
+
+
+class TransportMode(str, Enum):
+    """Isolated kernel IPC transports for multi-hop mesh daemons."""
+
+    AF_UNIX_DGRAM = "af_unix_dgram"
+    LOOPBACK_UDP = "loopback_udp"
 
 
 class MeshCipherId(IntEnum):
@@ -156,3 +168,130 @@ class MeshNodeTelemetry:
     def record_drop(self, reason: DropReason) -> None:
         key = reason.value
         self.drop_breakdown[key] = self.drop_breakdown.get(key, 0) + 1
+
+
+@dataclass(frozen=True)
+class HopAckFrame:
+    """Authenticated pairwise Hop-Link ARQ acknowledgement frame (38 B)."""
+
+    ack_src: int
+    ack_dst: int
+    epoch: int
+    seq_num: int
+    mac: bytes
+
+    def pack(self) -> bytes:
+        if len(self.mac) != HOP_MAC_LEN:
+            raise ValueError("HopAckFrame MAC must be 16 bytes")
+        return HOP_ACK_STRUCT.pack(
+            HOP_ACK_MAGIC,
+            self.ack_src,
+            self.ack_dst,
+            self.epoch,
+            self.seq_num,
+            self.mac,
+        )
+
+    @classmethod
+    def unpack(cls, raw: bytes) -> HopAckFrame:
+        if len(raw) != HOP_ACK_STRUCT.size:
+            raise ValueError("Invalid HopAckFrame length")
+        magic, ack_src, ack_dst, epoch, seq_num, mac = HOP_ACK_STRUCT.unpack(raw)
+        if magic != HOP_ACK_MAGIC:
+            raise ValueError("Invalid HopAckFrame magic")
+        return cls(
+            ack_src=ack_src,
+            ack_dst=ack_dst,
+            epoch=epoch,
+            seq_num=seq_num,
+            mac=mac,
+        )
+
+
+@dataclass(frozen=True)
+class QuarantineNotice:
+    """Ed25519-signed cross-node quarantine propagation control frame (84 B)."""
+
+    reporter_id: int
+    suspect_id: int
+    timestamp_ns: int
+    signature: bytes
+
+    def signed_body(self) -> bytes:
+        return struct.pack("!4sIIQ", QUARANTINE_NOTICE_MAGIC, self.reporter_id, self.suspect_id, self.timestamp_ns)
+
+    def pack(self) -> bytes:
+        if len(self.signature) != 64:
+            raise ValueError("Ed25519 signature must be 64 bytes")
+        return QUARANTINE_NOTICE_STRUCT.pack(
+            QUARANTINE_NOTICE_MAGIC,
+            self.reporter_id,
+            self.suspect_id,
+            self.timestamp_ns,
+            self.signature,
+        )
+
+    @classmethod
+    def unpack(cls, raw: bytes) -> QuarantineNotice:
+        if len(raw) != QUARANTINE_NOTICE_STRUCT.size:
+            raise ValueError("Invalid QuarantineNotice length")
+        magic, reporter_id, suspect_id, ts_ns, sig = QUARANTINE_NOTICE_STRUCT.unpack(raw)
+        if magic != QUARANTINE_NOTICE_MAGIC:
+            raise ValueError("Invalid QuarantineNotice magic")
+        return cls(
+            reporter_id=reporter_id,
+            suspect_id=suspect_id,
+            timestamp_ns=ts_ns,
+            signature=sig,
+        )
+
+
+@dataclass(frozen=True)
+class ChannelModelConfig:
+    """Stochastic wireless link loss, Gilbert-Elliott burst fade, and CSMA/CA collision profile."""
+
+    mode: str = "gilbert_elliott"
+    bernoulli_loss: float = 0.0
+    p_good_to_bad: float = 0.05
+    p_bad_to_good: float = 0.45
+    loss_in_good: float = 0.005
+    loss_in_bad: float = 0.50
+    collision_prob: float = 0.0
+    cca_busy_prob: float = 0.0
+    mac_min_be: int = 3
+    mac_max_be: int = 5
+    mac_max_csma_backoffs: int = 4
+    unit_backoff_us: float = 320.0
+    jitter_mean_us: float = 0.0
+    jitter_std_us: float = 0.0
+    ack_loss_prob: float = 0.0
+    seed: int = 42
+    apply_real_delay: bool = False
+
+
+@dataclass(frozen=True)
+class DaemonStressReport:
+    """Empirical metrics from an isolated multi-hop daemon stress execution."""
+
+    transport_mode: str
+    arq_enabled: bool
+    total_sent: int
+    delivered: int
+    pdr_pct: float
+    hop_arq_retries: int
+    ack_timeouts: int
+    spoofed_acks_rejected: int
+    channel_drops: int
+    csma_collisions: int
+    csma_backoffs: int
+    simulated_airtime_backoff_us: float
+    pre_aead_replays_blocked: int
+    quarantined_relays: Tuple[int, ...]
+    quarantine_notices_verified: int
+    quarantine_notices_forged_rejected: int
+    false_positive_quarantines: int
+    wall_ms: float
+    throughput_fps: float
+    latency_p50_us: float
+    latency_p95_us: float
+    latency_p99_us: float
