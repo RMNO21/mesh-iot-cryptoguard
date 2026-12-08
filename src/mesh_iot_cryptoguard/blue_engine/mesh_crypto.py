@@ -37,6 +37,43 @@ MIN_MESH_FRAME_LEN: int = E2E_HEADER_STRUCT.size + HOP_HEADER_STRUCT.size + AEAD
 _HEADER_OFFSET_HOP: int = E2E_HEADER_STRUCT.size
 _PAYLOAD_OFFSET: int = E2E_HEADER_STRUCT.size + HOP_HEADER_STRUCT.size
 
+# Canonical RFC 7748 Section 6.1 Curve25519 low-order / torsion points (little-endian 32 B)
+_RFC7748_LOW_ORDER_POINTS: frozenset[bytes] = frozenset(
+    {
+        b"\x00" * 32,
+        b"\x01" + b"\x00" * 31,
+        bytes.fromhex("e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800"),
+        bytes.fromhex("5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224e3dd08f5730"),
+        bytes.fromhex("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
+        bytes.fromhex("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
+        bytes.fromhex("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
+    }
+)
+
+
+def validate_x25519_public_bytes(pub_bytes: bytes) -> X25519PublicKey:
+    """
+    Validate a 32-byte X25519 public key against RFC 7748 Section 6.1 small-subgroup
+    torsion points (masking bit 255 as required by X25519 decoding).
+    """
+    if len(pub_bytes) != 32:
+        raise ValueError("X25519 public key must be 32 bytes")
+    masked = bytearray(pub_bytes)
+    masked[31] &= 0x7F
+    canonical = bytes(masked)
+    if pub_bytes in _RFC7748_LOW_ORDER_POINTS or canonical in _RFC7748_LOW_ORDER_POINTS:
+        raise ValueError("Rejected RFC 7748 small-subgroup / low-order X25519 public key")
+    return X25519PublicKey.from_public_bytes(pub_bytes)
+
+
+def x25519_dh_checked(priv_key: X25519PrivateKey, peer_pub_bytes: bytes) -> bytes:
+    """Execute X25519 ECDH with pre-exchange torsion validation and constant-time zero check."""
+    peer_pk = validate_x25519_public_bytes(peer_pub_bytes)
+    shared_secret = priv_key.exchange(peer_pk)
+    if hmac.compare_digest(shared_secret, b"\x00" * 32):
+        raise ValueError("Rejected RFC 7748 all-zero X25519 shared secret")
+    return shared_secret
+
 
 def _make_aead_instance(cipher_id: MeshCipherId, key: bytes):
     if cipher_id == MeshCipherId.AES_128_CCM:
@@ -100,6 +137,10 @@ class MeshIdentityManager:
             format=serialization.PublicFormat.Raw,
         )
 
+    @property
+    def x25519_private_key(self) -> X25519PrivateKey:
+        return self._x_sk
+
     def sign_identity(self, message: bytes) -> bytes:
         return self._ed_sk.sign(message)
 
@@ -114,10 +155,7 @@ class MeshIdentityManager:
 
     def derive_pairwise_link_key(self, peer_id: int, peer_x25519_pub_bytes: bytes) -> bytes:
         """Derive symmetric 256-bit Hop-Link MAC key sorted by canonical (lo_id, hi_id)."""
-        peer_pk = X25519PublicKey.from_public_bytes(peer_x25519_pub_bytes)
-        shared_secret = self._x_sk.exchange(peer_pk)
-        if hmac.compare_digest(shared_secret, b"\x00" * 32):
-            raise ValueError("Rejected RFC 7748 all-zero X25519 shared secret")
+        shared_secret = x25519_dh_checked(self._x_sk, peer_x25519_pub_bytes)
         lo_id, hi_id = sorted((self.node_id, peer_id))
         info = f"mesh-link-v1:{lo_id}:{hi_id}".encode("ascii")
         return HKDF(

@@ -23,6 +23,7 @@ from mesh_iot_cryptoguard.blue_engine.mesh_crypto import (
     E2ESessionMaterial,
     MeshIdentityManager,
 )
+from mesh_iot_cryptoguard.blue_engine.mesh_epochs import NodeRevocationList
 from mesh_iot_cryptoguard.models import (
     MAX_MESH_HOPS,
     MESH_PROTOCOL_VERSION,
@@ -122,6 +123,7 @@ class SybilJoinLimiter:
         req: JoinRequest,
         trusted_pub_lookup: Callable[[int], Optional[bytes]],
         telemetry: Optional[MeshNodeTelemetry] = None,
+        revocation_list: Optional[NodeRevocationList] = None,
     ) -> JoinAdmissionDecision:
         # 1. Stateless HMAC cookie verification first (zero state/memory allocation against spoofed IDs)
         expected_cookie = self.issue_cookie(req.node_id, req.ed25519_pub, req.nonce)
@@ -132,6 +134,18 @@ class SybilJoinLimiter:
             return JoinAdmissionDecision(
                 accepted=False,
                 reason=DropReason.SYBIL_COOKIE_INVALID,
+                ed25519_invoked=False,
+            )
+
+        # 2. Authoritative Node Revocation List check before Ed25519 verification
+        if revocation_list is not None and revocation_list.is_revoked(req.node_id):
+            if telemetry is not None:
+                telemetry.sybil_blocked_pre_ed25519 += 1
+                telemetry.dropped_revoked_node += 1
+                telemetry.record_drop(DropReason.REVOKED_NODE)
+            return JoinAdmissionDecision(
+                accepted=False,
+                reason=DropReason.REVOKED_NODE,
                 ed25519_invoked=False,
             )
 
@@ -219,6 +233,8 @@ class MeshDefenseNode:
         max_hops: int = MAX_MESH_HOPS,
         dedup_capacity: int = 4096,
         quarantine_threshold: int = 3,
+        revocation_list: Optional[NodeRevocationList] = None,
+        min_active_epoch: int = 1,
     ) -> None:
         self.node_id = node_id
         self.max_hops = max_hops
@@ -226,6 +242,8 @@ class MeshDefenseNode:
         self.e2e_keys: Dict[Tuple[int, int], E2ESessionMaterial] = {}
         self.dedup = BoundedDedupCache(max_entries=dedup_capacity)
         self.trust = RelayTrustTracker(quarantine_threshold=quarantine_threshold)
+        self.revocation_list = revocation_list
+        self.min_active_epoch = max(1, min_active_epoch)
         self.telemetry = MeshNodeTelemetry()
 
     def install_link_key(self, neighbor_id: int, link_key: bytes) -> None:
@@ -234,10 +252,26 @@ class MeshDefenseNode:
     def install_e2e_material(self, material: E2ESessionMaterial) -> None:
         self.e2e_keys[(material.src_id, material.epoch)] = material
 
+    def purge_epochs_below(self, min_epoch: int) -> int:
+        """Purge retired E2E keys below `min_epoch` for Forward Secrecy."""
+        self.min_active_epoch = max(self.min_active_epoch, min_epoch)
+        stale_keys = [k for k in self.e2e_keys if k[1] < self.min_active_epoch]
+        for k in stale_keys:
+            self.e2e_keys.pop(k, None)
+        return len(stale_keys)
+
+    def evict_revoked_node(self, node_id: int) -> None:
+        """Drop link and E2E keys associated with a revoked node and block forwarding."""
+        self.link_keys.pop(node_id, None)
+        revoked_e2e = [k for k in self.e2e_keys if k[0] == node_id]
+        for k in revoked_e2e:
+            self.e2e_keys.pop(k, None)
+        self.trust.quarantined.add(node_id)
+
     def _validate_incoming_hop(
         self, frame: bytes
     ) -> Tuple[Optional[E2EHeader], Optional[HopHeader], Optional[DropReason], bool, Optional[int]]:
-        """Validate framing, quarantine, routing bounds, Hop-Link MAC, and loop/replay cache."""
+        """Validate framing, revocation, epoch freshness, quarantine, bounds, Hop-Link MAC, and loop cache."""
         if len(frame) < MIN_MESH_FRAME_LEN:
             self.telemetry.record_drop(DropReason.MALFORMED_FRAME)
             return None, None, DropReason.MALFORMED_FRAME, False, None
@@ -253,6 +287,20 @@ class MeshDefenseNode:
             return None, None, DropReason.MALFORMED_FRAME, False, None
 
         prev_hop = hop_hdr.prev_hop
+        if self.revocation_list is not None and (
+            self.revocation_list.is_revoked(prev_hop)
+            or self.revocation_list.is_revoked(e2e_hdr.src_id)
+            or self.revocation_list.is_revoked(e2e_hdr.dst_id)
+        ):
+            self.telemetry.dropped_revoked_node += 1
+            self.telemetry.record_drop(DropReason.REVOKED_NODE)
+            return None, None, DropReason.REVOKED_NODE, False, None
+
+        if e2e_hdr.epoch < self.min_active_epoch:
+            self.telemetry.dropped_stale_epoch += 1
+            self.telemetry.record_drop(DropReason.STALE_EPOCH_KEY)
+            return None, None, DropReason.STALE_EPOCH_KEY, False, None
+
         if self.trust.is_quarantined(prev_hop):
             self.telemetry.dropped_pre_aead_quarantined += 1
             self.telemetry.record_drop(DropReason.QUARANTINED_RELAY)
@@ -371,7 +419,12 @@ class MeshDefenseNode:
             )
 
         next_hop = next_hop_resolver(e2e_hdr.dst_id) if next_hop_resolver is not None else None
-        if next_hop is None or next_hop not in self.link_keys or self.trust.is_quarantined(next_hop):
+        if (
+            next_hop is None
+            or next_hop not in self.link_keys
+            or self.trust.is_quarantined(next_hop)
+            or (self.revocation_list is not None and self.revocation_list.is_revoked(next_hop))
+        ):
             self.telemetry.record_drop(DropReason.UNTRUSTED_RELAY)
             return MeshForwardDecision(
                 accepted=False,

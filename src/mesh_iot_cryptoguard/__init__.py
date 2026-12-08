@@ -8,6 +8,9 @@ from mesh_iot_cryptoguard.models import (
     DaemonStressReport,
     DropReason,
     E2EHeader,
+    EpochKeyEnvelope,
+    EpochRekeyNotice,
+    EpochStressReport,
     HopAckFrame,
     HopHeader,
     JoinAdmissionDecision,
@@ -15,7 +18,9 @@ from mesh_iot_cryptoguard.models import (
     MeshCipherId,
     MeshForwardDecision,
     MeshNodeTelemetry,
+    NodeRevocationNotice,
     QuarantineNotice,
+    RevocationEntry,
     TransportMode,
 )
 
@@ -24,6 +29,9 @@ __all__ = [
     "DaemonStressReport",
     "DropReason",
     "E2EHeader",
+    "EpochKeyEnvelope",
+    "EpochRekeyNotice",
+    "EpochStressReport",
     "HopAckFrame",
     "HopHeader",
     "JoinAdmissionDecision",
@@ -31,6 +39,8 @@ __all__ = [
     "MeshCipherId",
     "MeshForwardDecision",
     "MeshNodeTelemetry",
+    "NodeRevocationNotice",
     "QuarantineNotice",
+    "RevocationEntry",
     "TransportMode",
 ]

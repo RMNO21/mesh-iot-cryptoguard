@@ -22,6 +22,10 @@ HOP_ACK_MAGIC: bytes = b"MACK"
 HOP_ACK_STRUCT = struct.Struct("!4sIIHQ16s")  # magic, ack_src, ack_dst, epoch, seq_num, mac16 (38 B)
 QUARANTINE_NOTICE_MAGIC: bytes = b"MQNT"
 QUARANTINE_NOTICE_STRUCT = struct.Struct("!4sIIQ64s")  # magic, reporter_id, suspect_id, ts_ns, ed25519_sig (84 B)
+EPOCH_REKEY_MAGIC: bytes = b"MRKY"
+EPOCH_REKEY_STRUCT = struct.Struct("!4sIHHQ32s64s")  # magic, issuer_id, new_epoch, flags, ts_ns, eph_x25519_pub, ed25519_sig (116 B)
+NODE_REVOCATION_MAGIC: bytes = b"MNRV"
+NODE_REVOCATION_STRUCT = struct.Struct("!4sIIHIHQ64s")  # magic, issuer_id, revoked_id, eff_epoch, crl_seq, reason_code, ts_ns, ed25519_sig (92 B)
 
 
 class TransportMode(str, Enum):
@@ -56,6 +60,10 @@ class DropReason(str, Enum):
     SYBIL_RATE_LIMITED = "SYBIL_RATE_LIMITED"
     SYBIL_COOKIE_INVALID = "SYBIL_COOKIE_INVALID"
     SYBIL_SIG_INVALID = "SYBIL_SIG_INVALID"
+    REVOKED_NODE = "REVOKED_NODE"
+    STALE_EPOCH_KEY = "STALE_EPOCH_KEY"
+    EPOCH_REKEY_REJECTED = "EPOCH_REKEY_REJECTED"
+    INVALID_X25519_KEY = "INVALID_X25519_KEY"
 
 
 @dataclass(frozen=True)
@@ -163,6 +171,13 @@ class MeshNodeTelemetry:
     relays_quarantined: int = 0
     sybil_blocked_pre_ed25519: int = 0
     ed25519_invocations: int = 0
+    dropped_revoked_node: int = 0
+    dropped_stale_epoch: int = 0
+    epoch_rotations: int = 0
+    rekey_notices_verified: int = 0
+    rekey_notices_forged_rejected: int = 0
+    revocation_notices_verified: int = 0
+    revocation_notices_forged_rejected: int = 0
     drop_breakdown: Dict[str, int] = field(default_factory=dict)
 
     def record_drop(self, reason: DropReason) -> None:
@@ -294,4 +309,159 @@ class DaemonStressReport:
     throughput_fps: float
     latency_p50_us: float
     latency_p95_us: float
+    latency_p99_us: float
+
+
+@dataclass(frozen=True)
+class RevocationEntry:
+    """Authoritative revocation metadata for a compromised or decommissioned mesh node."""
+
+    node_id: int
+    effective_epoch: int
+    crl_seq: int
+    reason_code: int
+    timestamp_ns: int
+
+
+@dataclass(frozen=True)
+class EpochKeyEnvelope:
+    """Per-member X25519+HKDF+ChaCha20-Poly1305 wrapped epoch secret excluding revoked nodes."""
+
+    target_node_id: int
+    epoch: int
+    sender_ephemeral_pub: bytes
+    ciphertext: bytes
+
+
+@dataclass(frozen=True)
+class EpochRekeyNotice:
+    """Ed25519-signed X25519 epoch evolution announcement control frame (116 B)."""
+
+    issuer_id: int
+    new_epoch: int
+    flags: int
+    timestamp_ns: int
+    ephemeral_x25519_pub: bytes
+    signature: bytes
+
+    def signed_body(self) -> bytes:
+        return struct.pack(
+            "!4sIHHQ32s",
+            EPOCH_REKEY_MAGIC,
+            self.issuer_id,
+            self.new_epoch,
+            self.flags,
+            self.timestamp_ns,
+            self.ephemeral_x25519_pub,
+        )
+
+    def pack(self) -> bytes:
+        if len(self.ephemeral_x25519_pub) != 32:
+            raise ValueError("ephemeral_x25519_pub must be 32 bytes")
+        if len(self.signature) != 64:
+            raise ValueError("Ed25519 signature must be 64 bytes")
+        return EPOCH_REKEY_STRUCT.pack(
+            EPOCH_REKEY_MAGIC,
+            self.issuer_id,
+            self.new_epoch,
+            self.flags,
+            self.timestamp_ns,
+            self.ephemeral_x25519_pub,
+            self.signature,
+        )
+
+    @classmethod
+    def unpack(cls, raw: bytes) -> EpochRekeyNotice:
+        if len(raw) != EPOCH_REKEY_STRUCT.size:
+            raise ValueError("Invalid EpochRekeyNotice length")
+        magic, issuer_id, new_epoch, flags, ts_ns, eph_pub, sig = EPOCH_REKEY_STRUCT.unpack(raw)
+        if magic != EPOCH_REKEY_MAGIC:
+            raise ValueError("Invalid EpochRekeyNotice magic")
+        return cls(
+            issuer_id=issuer_id,
+            new_epoch=new_epoch,
+            flags=flags,
+            timestamp_ns=ts_ns,
+            ephemeral_x25519_pub=eph_pub,
+            signature=sig,
+        )
+
+
+@dataclass(frozen=True)
+class NodeRevocationNotice:
+    """Ed25519-signed monotonic Node Revocation List (NRL) update control frame (92 B)."""
+
+    issuer_id: int
+    revoked_node_id: int
+    effective_epoch: int
+    crl_seq: int
+    reason_code: int
+    timestamp_ns: int
+    signature: bytes
+
+    def signed_body(self) -> bytes:
+        return struct.pack(
+            "!4sIIHIHQ",
+            NODE_REVOCATION_MAGIC,
+            self.issuer_id,
+            self.revoked_node_id,
+            self.effective_epoch,
+            self.crl_seq,
+            self.reason_code,
+            self.timestamp_ns,
+        )
+
+    def pack(self) -> bytes:
+        if len(self.signature) != 64:
+            raise ValueError("Ed25519 signature must be 64 bytes")
+        return NODE_REVOCATION_STRUCT.pack(
+            NODE_REVOCATION_MAGIC,
+            self.issuer_id,
+            self.revoked_node_id,
+            self.effective_epoch,
+            self.crl_seq,
+            self.reason_code,
+            self.timestamp_ns,
+            self.signature,
+        )
+
+    @classmethod
+    def unpack(cls, raw: bytes) -> NodeRevocationNotice:
+        if len(raw) != NODE_REVOCATION_STRUCT.size:
+            raise ValueError("Invalid NodeRevocationNotice length")
+        magic, issuer_id, rev_id, eff_epoch, crl_seq, reason_code, ts_ns, sig = (
+            NODE_REVOCATION_STRUCT.unpack(raw)
+        )
+        if magic != NODE_REVOCATION_MAGIC:
+            raise ValueError("Invalid NodeRevocationNotice magic")
+        return cls(
+            issuer_id=issuer_id,
+            revoked_node_id=rev_id,
+            effective_epoch=eff_epoch,
+            crl_seq=crl_seq,
+            reason_code=reason_code,
+            timestamp_ns=ts_ns,
+            signature=sig,
+        )
+
+
+@dataclass(frozen=True)
+class EpochStressReport:
+    """Empirical metrics from a live key-evolving epoch rotation and revocation daemon run."""
+
+    transport_mode: str
+    total_sent: int
+    delivered: int
+    pdr_pct: float
+    epochs_traversed: Tuple[int, ...]
+    revoked_node_id: int
+    revoked_frames_blocked: int
+    stale_epoch_frames_blocked: int
+    rekey_notices_verified: int
+    rekey_notices_forged_rejected: int
+    revocation_notices_verified: int
+    revocation_notices_forged_rejected: int
+    wall_ms: float
+    throughput_fps: float
+    latency_p50_us: float
     latency_p99_us: float
