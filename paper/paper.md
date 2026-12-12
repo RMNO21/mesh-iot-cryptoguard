@@ -125,7 +125,7 @@ Under moderate and severe burst loss, unacknowledged 4-hop forwarding drops to 5
 Finally, in a combined 300-packet `127.0.0.1` `loopback_udp` stress run (`AES_256_GCM`, Gilbert-Elliott `p_GB=0.06`, `loss_B=0.35`, 4% CSMA collision, 8% ACK loss, Relay 4 tampering, 35% socket replay storm, 25% spoofed Hop-ACKs, and 20 forged `QuarantineNotice`s), the daemon cluster quarantined Relay 4 (`FP=0`), propagated 6 Ed25519-verified quarantine notices, rejected **20/20** forged notices, blocked **321** spoofed ACKs and **554** pre-AEAD replays, executed 235 Hop-ARQ retries, and delivered **297/300 (99.0%)** packets (`P50=3,859.2` $\mu$s, `P99=39,139.3` $\mu$s).
 
 ### 3.5 Key-Evolving Epochs, Compromise Audits & Live Node Revocation
-Table below summarizes OpenSSL C microbenchmarks and `GroupRekeyDistributor` scaling with one revoked node excluded across $N \in \{8, 16, 32, 64\}$ mesh members:
+The table below summarizes OpenSSL C microbenchmarks and `GroupRekeyDistributor` scaling with one revoked node excluded across $N \in \{8, 16, 32, 64\}$ mesh members:
 
 | Operation / Network Size | Mean Latency ($\mu$s) | P99 Latency ($\mu$s) | Throughput / Member Cost |
 | :--- | :--- | :--- | :--- |
