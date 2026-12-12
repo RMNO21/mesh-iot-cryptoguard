@@ -2,7 +2,9 @@ cff-version: 1.2.0
 message: "If you use this software or cite the accompanying paper, please cite it as below."
 title: "Mesh-IoT-CryptoGuard: Dual-Layer Authenticated Routing, Sybil Admission Control & Self-Healing Defense for Encrypted IoT Mesh Networks"
 authors:
-  - alias: RMNO21
+  - family-names: Tondro
+    given-names: Raman
+    alias: RMNO21
     email: tondroraman83@gmail.com
 version: 0.1.0
 date-released: 2026-12-12

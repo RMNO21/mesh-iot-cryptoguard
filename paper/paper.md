@@ -1,6 +1,6 @@
 # Dual-Layer Authenticated Routing, Sybil Admission Control, and Self-Healing Defense for Encrypted IoT Mesh Networks
 
-**Author**: RMNO21 (`tondroraman83@gmail.com`)  
+**Author**: Raman Tondro (RMNO21) (`tondroraman83@gmail.com`)  
 **Target Submission**: IEEE S&P / ACM CCS Workshop on IoT & Wireless Network Security
 
 ---
