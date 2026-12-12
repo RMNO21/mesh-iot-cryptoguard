@@ -28,6 +28,7 @@ from mesh_iot_cryptoguard.blue_engine.mesh_guard import (
     SybilJoinLimiter,
     TokenBucketLimiter,
 )
+from mesh_iot_cryptoguard.blue_engine.security_audit import MeshSecurityProofAuditor
 
 __all__ = [
     "MIN_MESH_FRAME_LEN",
@@ -42,6 +43,7 @@ __all__ = [
     "MeshDaemonNode",
     "MeshDefenseNode",
     "MeshIdentityManager",
+    "MeshSecurityProofAuditor",
     "NodeRevocationCodec",
     "NodeRevocationList",
     "QuarantineNoticeCodec",

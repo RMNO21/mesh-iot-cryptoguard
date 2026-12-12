@@ -11,6 +11,7 @@ from __future__ import annotations
 import hmac
 import hashlib
 import struct
+import threading
 import time
 from collections import OrderedDict
 from typing import Callable, Dict, Optional, Set, Tuple
@@ -245,28 +246,33 @@ class MeshDefenseNode:
         self.revocation_list = revocation_list
         self.min_active_epoch = max(1, min_active_epoch)
         self.telemetry = MeshNodeTelemetry()
+        self._lock = threading.RLock()
 
     def install_link_key(self, neighbor_id: int, link_key: bytes) -> None:
-        self.link_keys[neighbor_id] = link_key
+        with self._lock:
+            self.link_keys[neighbor_id] = link_key
 
     def install_e2e_material(self, material: E2ESessionMaterial) -> None:
-        self.e2e_keys[(material.src_id, material.epoch)] = material
+        with self._lock:
+            self.e2e_keys[(material.src_id, material.epoch)] = material
 
     def purge_epochs_below(self, min_epoch: int) -> int:
         """Purge retired E2E keys below `min_epoch` for Forward Secrecy."""
-        self.min_active_epoch = max(self.min_active_epoch, min_epoch)
-        stale_keys = [k for k in self.e2e_keys if k[1] < self.min_active_epoch]
-        for k in stale_keys:
-            self.e2e_keys.pop(k, None)
-        return len(stale_keys)
+        with self._lock:
+            self.min_active_epoch = max(self.min_active_epoch, min_epoch)
+            stale_keys = [k for k in self.e2e_keys if k[1] < self.min_active_epoch]
+            for k in stale_keys:
+                self.e2e_keys.pop(k, None)
+            return len(stale_keys)
 
     def evict_revoked_node(self, node_id: int) -> None:
         """Drop link and E2E keys associated with a revoked node and block forwarding."""
-        self.link_keys.pop(node_id, None)
-        revoked_e2e = [k for k in self.e2e_keys if k[0] == node_id]
-        for k in revoked_e2e:
-            self.e2e_keys.pop(k, None)
-        self.trust.quarantined.add(node_id)
+        with self._lock:
+            self.link_keys.pop(node_id, None)
+            revoked_e2e = [k for k in self.e2e_keys if k[0] == node_id]
+            for k in revoked_e2e:
+                self.e2e_keys.pop(k, None)
+            self.trust.quarantined.add(node_id)
 
     def _validate_incoming_hop(
         self, frame: bytes
@@ -357,6 +363,12 @@ class MeshDefenseNode:
         Process an incoming mesh frame either for E2E local delivery (dst_id == self.node_id)
         or authenticated relay forwarding (rewrapping HopHeader + Hop-Link MAC).
         """
+        with self._lock:
+            return self._process_frame_locked(frame, next_hop_resolver)
+
+    def _process_frame_locked(
+        self, frame: bytes, next_hop_resolver: Optional[Callable[[int], Optional[int]]] = None
+    ) -> MeshForwardDecision:
         self.telemetry.frames_rx += 1
         e2e_hdr, hop_hdr, err_reason, hop_verified, newly_q = self._validate_incoming_hop(frame)
         if err_reason is not None or e2e_hdr is None or hop_hdr is None:

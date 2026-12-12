@@ -19,8 +19,13 @@ from mesh_iot_cryptoguard.models import (
     MeshForwardDecision,
     MeshNodeTelemetry,
     NodeRevocationNotice,
+    QuantileVarianceSummary,
     QuarantineNotice,
     RevocationEntry,
+    SecurityInvariantResult,
+    SecurityProofAuditReport,
+    ThreadScalePoint,
+    TopologyScalePoint,
     TransportMode,
 )
 
@@ -40,7 +45,12 @@ __all__ = [
     "MeshForwardDecision",
     "MeshNodeTelemetry",
     "NodeRevocationNotice",
+    "QuantileVarianceSummary",
     "QuarantineNotice",
     "RevocationEntry",
+    "SecurityInvariantResult",
+    "SecurityProofAuditReport",
+    "ThreadScalePoint",
+    "TopologyScalePoint",
     "TransportMode",
 ]

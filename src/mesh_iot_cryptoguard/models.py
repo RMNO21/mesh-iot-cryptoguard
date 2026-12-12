@@ -465,3 +465,80 @@ class EpochStressReport:
     throughput_fps: float
     latency_p50_us: float
     latency_p99_us: float
+
+
+@dataclass(frozen=True)
+class QuantileVarianceSummary:
+    """Nonparametric latency dispersion, tail amplification, and Student-t 95% CI."""
+
+    sample_count: int
+    mean_us: float
+    stdev_us: float
+    cv: float
+    min_us: float
+    p25_us: float
+    p50_us: float
+    p75_us: float
+    iqr_us: float
+    p95_us: float
+    p99_us: float
+    max_us: float
+    ci95_low_us: float
+    ci95_high_us: float
+    tail_amplification_ratio: float
+    mean_throughput_mib_s: float = 0.0
+
+
+@dataclass(frozen=True)
+class TopologyScalePoint:
+    """Empirical metrics from a 16-128 node multi-topology mesh scale sweep."""
+
+    topology: str
+    num_nodes: int
+    num_edges: int
+    avg_degree: float
+    primary_hops: int
+    rerouted_hops: int
+    setup_ms: float
+    delivery_wall_ms: float
+    throughput_fps: float
+    pdr_pct: float
+    pre_aead_replays_blocked: int
+    quarantined_relay: Optional[int]
+    latency_summary: QuantileVarianceSummary
+
+
+@dataclass(frozen=True)
+class ThreadScalePoint:
+    """Empirical metrics from concurrent multi-worker mesh forwarding contention sweeps."""
+
+    worker_threads: int
+    num_nodes: int
+    total_frames: int
+    wall_ms: float
+    aggregate_fps: float
+    delivered: int
+    pre_aead_blocked: int
+    latency_summary: QuantileVarianceSummary
+
+
+@dataclass(frozen=True)
+class SecurityInvariantResult:
+    """Outcome of a deterministic property-based protocol security invariant audit."""
+
+    invariant_id: str
+    title: str
+    rfc_reference: str
+    passed: bool
+    trials_executed: int
+    detail: str
+
+
+@dataclass(frozen=True)
+class SecurityProofAuditReport:
+    """Summary of all 8 formal cryptographic and routing security invariants."""
+
+    total_invariants: int
+    passed_invariants: int
+    all_passed: bool
+    results: Tuple[SecurityInvariantResult, ...]
