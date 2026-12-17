@@ -3,8 +3,16 @@
 \usepackage{cite}
 \usepackage{amsmath,amssymb,amsfonts}
 \usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
 \usepackage{graphicx}
 \usepackage{url}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc,backgrounds}
 
 \begin{document}
 
@@ -18,45 +26,320 @@ tondroraman83@gmail.com}
 \maketitle
 
 \begin{abstract}
-Low-power IoT mesh networks rely on intermediate nodes to forward datagrams across multiple wireless hops. Single-layer link encryption exposes payloads to compromised relays, while pure end-to-end encryption leaves hop-count and time-to-live (TTL) fields unauthenticated, enabling sinkhole rank downgrades, forwarding loops, multi-hop replay storms, and Ed25519 Sybil join floods. Static epoch secrets also fail to bound key-compromise exposure or exclude revoked devices. We present \textbf{Mesh-IoT-CryptoGuard}, pairing end-to-end AEAD (\texttt{AES-128-CCM}, \texttt{AES-256-GCM}, \texttt{ChaCha20-Poly1305}) with X25519-derived \texttt{HMAC-SHA256} Hop-Link MACs, an $O(1)$ pre-AEAD loop deduplication cache, stateless HMAC cookie Sybil filtering, authenticated Hop-Link ARQ, Ed25519-signed relay quarantine propagation, and key-evolving X25519 mesh epochs with monotonic Node Revocation Lists (NRLs). On a 16-core Intel Core Ultra 9 285H (Linux \texttt{7.0.0-44-generic}, OpenSSL C) with isolated \texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} and \texttt{127.0.0.1} UDP selector daemons, 20-trial sweeps at 1,024~B seal in 7.10~$\mu$s (\texttt{AES-256-GCM}, 95\% CI [7.07, 7.12]~$\mu$s, 137.6~MiB/s), 7.96~$\mu$s (\texttt{ChaCha20-Poly1305}, 122.7~MiB/s), and 8.40~$\mu$s (\texttt{AES-128-CCM}, 116.3~MiB/s). Under a 5,000-frame, 4-hop 80\% replay storm, Hop-1 deduplication blocks 4,000/4,000 replays and cuts mesh CPU time by 67.0\%--67.9\%, while stateless cookie admission eliminates 85.0\% of forged Ed25519 checks. Across Gilbert-Elliott burst fades and IEEE 802.15.4 CSMA/CA collisions, authenticated Hop-Link ARQ raises 4-hop Packet Delivery Ratio (PDR) from 59.2\% to 100.0\% under moderate fade and from 34.8\% to 98.8\% under severe fade with zero false-positive quarantines. Across 16-to-128 node 2D grid, small-world, and random geometric meshes under 30\% replay injection and relay tampering, the defense sustains 98.0\% self-healing PDR (3,722.9 to 19,402.5~fps), blocks 100\% of replays pre-AEAD, and verifies 8/8 formal security invariants across 372 property trials.
+Low-power IoT mesh networks rely on intermediate nodes to forward datagrams across multiple wireless hops. Single-layer link encryption exposes end-to-end payloads to compromised relays, while pure end-to-end encryption leaves hop-count and time-to-live (TTL) fields unauthenticated, enabling sinkhole rank downgrades, forwarding loops, multi-hop replay storms, and Ed25519 Sybil join floods. Static epoch secrets also fail to bound key-compromise exposure or exclude revoked devices. We present \textbf{Mesh-IoT-CryptoGuard}, pairing end-to-end AEAD (\texttt{AES-128-CCM}, \texttt{AES-256-GCM}, \texttt{ChaCha20-Poly1305}) with X25519-derived \texttt{HMAC-SHA256} Hop-Link MACs, an $O(1)$ pre-AEAD loop deduplication cache, stateless HMAC cookie Sybil filtering, authenticated Hop-Link ARQ, Ed25519-signed relay quarantine propagation, and key-evolving X25519 mesh epochs with monotonic Node Revocation Lists (NRLs). On a 16-core Intel Core Ultra 9 285H (Linux \texttt{7.0.0-44-generic}, OpenSSL C) with isolated \texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} and \texttt{127.0.0.1} UDP selector daemons, 20-trial sweeps at 1,024~B seal in 7.10~$\mu$s (\texttt{AES-256-GCM}, 95\% CI [7.07, 7.12]~$\mu$s, 137.6~MiB/s), 7.96~$\mu$s (\texttt{ChaCha20-Poly1305}, 122.7~MiB/s), and 8.40~$\mu$s (\texttt{AES-128-CCM}, 116.3~MiB/s). Under a 5,000-frame, 4-hop 80\% replay storm, Hop-1 deduplication blocks 4,000/4,000 replays and cuts mesh CPU time by 67.0\%--67.9\%, while stateless cookie admission eliminates 85.0\% of forged Ed25519 checks. Across Gilbert-Elliott burst fades and IEEE 802.15.4 CSMA/CA collisions, authenticated Hop-Link ARQ raises 4-hop Packet Delivery Ratio (PDR) from 59.2\% to 100.0\% under moderate fade and from 34.8\% to 98.8\% under severe fade with zero false-positive quarantines. Across 16-to-128 node 2D grid, small-world, and random geometric meshes under 30\% replay injection and relay tampering, the defense sustains 98.0\% self-healing PDR (3,722.9 to 19,402.5~fps), blocks 100\% of replays pre-AEAD, and passes 8/8 security invariants across 372 automated property trials.
 \end{abstract}
 
 \begin{IEEEkeywords}
 IoT Mesh Security, AEAD, ChaCha20-Poly1305, AES-CCM, X25519, Ed25519, Forward Secrecy, Post-Compromise Security, Node Revocation, Sybil Defense.
 \end{IEEEkeywords}
 
-\section{Introduction \& Threat Model}
-Multi-hop mesh protocols such as RPL~\cite{winter2012rpl} forward sensor traffic across intermediate relays. Pure hop-by-hop encryption exposes plaintext payloads to compromised forwarders, whereas pure end-to-end AEAD leaves routing headers unprotected against rank spoofing and TTL-reset loops~\cite{tsao2015rplsecurity}. Wireless channels further exhibit Gilbert-Elliott~\cite{gilbert1960capacity} burst fading and IEEE 802.15.4~\cite{ieee802154} unslotted CSMA/CA collisions, collapsing unacknowledged multi-hop PDR.
+\section{Introduction}
+Multi-hop wireless mesh protocols such as RPL~\cite{winter2012rpl}, 6LoWPAN~\cite{hui2011compression}, and Thread over IEEE 802.15.4~\cite{ieee802154} forward sensor telemetry across intermediate relays toward border routers. Deploying security at a single layer leaves a structural gap. Pure hop-by-hop link encryption forces every intermediate forwarder to decrypt and re-encrypt application payloads, exposing sensitive telemetry to any physically captured or compromised relay~\cite{karlof2003secure,tsao2015rplsecurity}. Conversely, pure end-to-end (E2E) Authenticated Encryption with Associated Data (AEAD) protects payload confidentiality but leaves mutable routing fields such as \texttt{hop\_count}, \texttt{ttl}, \texttt{prev\_hop}, and \texttt{next\_hop} unauthenticated. Compromised relays can then reset \texttt{hop\_count} to zero for sinkhole rank spoofing, inflate \texttt{ttl} to sustain forwarding loops, or amplify replay storms across multiple hops~\cite{wallgren2013routing,mayzaud2016taxonomy}.
 
-We consider an active adversary $\mathcal{A}$ controlling external radios and up to $f$ compromised relays capable of: (1) resetting \texttt{hop\_count} or inflating \texttt{ttl} to create sinkholes and loops; (2) mutating ciphertext or headers despite holding valid neighbor link keys; (3) injecting 35\%--80\% multi-hop replay storms; (4) launching 85\% Sybil floods~\cite{josefsson2017eddsa} to exhaust Ed25519 CPU budgets; and (5) injecting forged Hop-Link ACKs and quarantine notices.
+Wireless channels compound these adversarial risks. Burst noise and shadowing, classically modeled by two-state Gilbert-Elliott Markov chains~\cite{gilbert1960capacity,elliott1963estimates}, interact with IEEE 802.15.4 unslotted CSMA/CA backoff and hidden-node collisions to drop both data frames and link acknowledgements. Without hop-by-hop recovery, end-to-end Packet Delivery Ratio (PDR) decays geometrically as $(1 - p_{\text{hop}})^H$ with path length $H$. Yet naive link-layer retransmission interacts poorly with security filters: unauthenticated ACKs allow adversaries to spoof delivery confirmations and cause silent drops, while retransmitted frames after ACK loss can trigger replay-based trust penalties and falsely quarantine honest relays.
 
-\section{Dual-Layer Protocol \& Daemon Architecture}
-Each frame partitions a 22-byte immutable \texttt{E2EHeader} (\texttt{!HHIIHQ}: version, cipher, \texttt{src\_id}, \texttt{dst\_id}, epoch, 64-bit \texttt{seq\_num}) from a 10-byte mutable \texttt{HopHeader} (\texttt{!IIBB}: \texttt{prev\_hop}, \texttt{next\_hop}, \texttt{hop\_count}, \texttt{ttl}). The \texttt{E2EHeader} serves as AEAD Associated Data for \texttt{AES-128-CCM}~\cite{schaad2017cose}, \texttt{AES-256-GCM}~\cite{mcgrew2008interface}, or \texttt{ChaCha20-Poly1305}~\cite{nir2018chacha20} with HKDF-SHA256~\cite{krawczyk2010hkdf} XOR-IV nonces. Each relay verifies and re-signs a 16-byte truncated \texttt{HMAC-SHA256} Hop-Link MAC over \texttt{E2EHeader || HopHeader || Ciphertext || E2E\_Tag} using X25519-derived~\cite{langley2016curve} pairwise link keys.
+Long-lived deployments face two additional threats: key compromise and identity flooding. Static E2E group or session keys fail to bound past exposure after physical node capture (lacking Forward Secrecy, FS) and cannot heal after transient state leakage (lacking Post-Compromise Security, PCS)~\cite{perrin2016double,alwen2020mls,barnes2023mls}. At the admission plane, adversaries can launch Sybil join floods~\cite{douceur2002sybil,newsome2004sybil} carrying forged identities to exhaust Ed25519 signature verification budgets and neighbor rate-limiter tables.
 
-\texttt{MeshDefenseNode} enforces five ordered gates prior to forwarding or E2E decryption: neighbor quarantine rejection, TTL/hop bounds, Hop-Link MAC verification, $O(1)$ \texttt{BoundedDedupCache} loop/monotonicity checks, and E2E AEAD verification. \texttt{SybilJoinLimiter} verifies a stateless 16-byte \texttt{HMAC-SHA256} cookie and trusted registry before allocating token buckets or invoking Ed25519, while \texttt{RelayTrustTracker} quarantines neighbors exceeding three integrity violations to trigger shortest-path BFS rerouting.
+We address these coupled challenges with \textbf{Mesh-IoT-CryptoGuard}, a dual-layer cryptographic mesh transport, admission controller, and self-healing routing defense. Our design separates a 22-byte immutable E2E header (authenticated as AEAD Associated Data) from a 10-byte mutable hop header protected by a 16-byte pairwise X25519-derived \texttt{HMAC-SHA256} tag. Incoming frames pass through five ordered verification gates before forwarding or E2E decryption, isolating replay storms, hop-count regressions, and malformed control frames at the first hop.
 
-For live multi-hop IPC, \texttt{MeshDaemonNode} executes a non-blocking \texttt{selectors.DefaultSelector} RX loop bound strictly to private \texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} paths or \texttt{127.0.0.1} UDP sockets, paired with an asynchronous TX ARQ worker. Two control frames harden the link and routing planes: (a) a 38-byte \texttt{HopAckFrame} (\texttt{!4sIIHQ16s}) authenticated by pairwise \texttt{HMAC-SHA256}; and (b) an 84-byte Ed25519-signed \texttt{QuarantineNotice} (\texttt{!4sIIQ64s}) verified against trusted peer keys. Lost-ACK retransmissions trigger \texttt{DUPLICATE\_SEQ\_LOOP} with \texttt{hop\_mac\_verified=True}, suppressing redundant forwarding while re-emitting the ACK with zero false-positive quarantines.
+\subsection*{Contributions}
+This paper makes four primary contributions:
+\begin{enumerate}
+    \item \textbf{Dual-Layer Wire Architecture and Pre-AEAD Defense:} We decouple immutable E2E AEAD framing (\texttt{AES-128-CCM}, \texttt{AES-256-GCM}, \texttt{ChaCha20-Poly1305}) from per-hop \texttt{HMAC-SHA256} link tags with fixed 64-byte overhead, paired with an $O(1)$ bounded deduplication cache and a stateless HMAC cookie gate that drops Sybil floods prior to Ed25519 verification.
+    \item \textbf{Authenticated Hop-Link ARQ and Signed Quarantine:} We introduce a 38-byte \texttt{HMAC-SHA256} Hop-ACK frame and an 84-byte Ed25519-signed quarantine notice that distinguish benign ACK-loss retries from Byzantine tampering, restoring 98.8\%--100.0\% PDR under severe wireless fades with zero false-positive quarantines.
+    \item \textbf{Key-Evolving Epochs and Monotonic Revocation:} We integrate RFC~7748 torsion-point validation, Forward-Secret epoch key purging, ephemeral X25519 PCS ratcheting, and monotonic Ed25519-signed Node Revocation Lists (NRLs) with revocation-aware per-member key envelopes.
+    \item \textbf{Multi-Topology Empirical Evaluation and Property Audit:} We evaluate isolated kernel IPC selector daemons (\texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} and \texttt{127.0.0.1} UDP), 20-trial dispersion statistics, 16-to-128 node multi-topology scaling, multi-flow lock contention, and 372 automated property checks across 8 security invariants.
+\end{enumerate}
 
-To bound passive key-compromise exposure and enforce post-revocation confidentiality, \texttt{KeyEvolvingEpochSchedule} combines one-way \texttt{HKDF-SHA256} chaining with ephemeral X25519 Post-Compromise Security (PCS) ratcheting:
+\section{Background and Formal Threat Model}
+
+\subsection{IoT Mesh Protocol Constraints}
+Low-power and lossy networks (LLNs) operate under tight frame size, CPU, and memory budgets. IEEE 802.15.4 frames cap physical payloads at 127 bytes, motivating compact headers such as 6LoWPAN compression~\cite{hui2011compression} and COSE~\cite{schaad2017cose,schaad2022cose}. Standard RPL deployments~\cite{winter2012rpl} construct a Destination-Oriented Directed Acyclic Graph (DODAG) rooted at a border router, where nodes advertise rank metrics to parents. Because RFC~6550 leaves optional security modes disabled in many deployments~\cite{perazzo2017rpl}, routing metadata remains exposed to insider manipulation. Application-layer protocols such as OSCORE~\cite{selander2019oscore} and DTLS~1.3~\cite{rescorla2022dtls} protect E2E payloads across proxies, yet do not authenticate mutable per-hop routing counters or prevent Hop-1 replay amplification.
+
+\subsection{Wireless Channel and Contention Model}
+To evaluate resilience under realistic loss patterns, we model each wireless hop using two coupled physical/MAC processes:
+\begin{itemize}
+    \item \textbf{Gilbert-Elliott Two-State Burst Fading:} Each link alternates between a Good state ($G$) with low loss probability $p_{\text{loss},G}$ and a Bad state ($B$) with elevated burst loss $p_{\text{loss},B}$, governed by transition probabilities $p_{GB}$ and $p_{BG}$~\cite{gilbert1960capacity,elliott1963estimates}.
+    \item \textbf{IEEE 802.15.4 Unslotted CSMA/CA:} Transmitters execute exponential backoff with parameters $\text{macMinBE}=3$, $\text{macMaxBE}=5$, and $\text{macMaxCSMABackoffs}=4$~\cite{ieee802154}, incurring hidden-node collision drops and independent Hop-ACK loss.
+\end{itemize}
+
+\subsection{Adversarial Threat Model}
+We consider a probabilistic polynomial-time (PPT) active adversary $\mathcal{A}$ controlling external radio transceivers, the ability to eavesdrop, delay, drop, or replay frames on any wireless link, and up to $f$ compromised internal mesh relays. External adversaries do not hold valid E2E keys, pairwise link keys, or trusted Ed25519 signing keys. Compromised relays hold valid pairwise neighbor link keys with their immediate peers and may read or rewrite mutable hop headers, but do not possess E2E session keys for flows where they are neither source nor destination.
+
+Specifically, $\mathcal{A}$ can mount five attack classes:
+\begin{enumerate}
+    \item \textbf{Sinkhole and Loop Tampering:} Resetting \texttt{hop\_count} to zero to advertise false proximity to the sink, or inflating \texttt{ttl} to sustain persistent forwarding loops.
+    \item \textbf{Rogue-Relay Payload Mutation:} Flipping bits in the E2E header, ciphertext, or AEAD tag while recomputing a valid Hop-Link MAC using the relay's legitimate neighbor key.
+    \item \textbf{Multi-Hop Replay Storms:} Re-injecting captured valid frames at 30\%--80\% flood rates to exhaust relay forwarding bandwidth and destination AEAD decryption cycles.
+    \item \textbf{Sybil Join Floods:} Injecting bursts (up to 85\%) of forged join requests with spoofed node identifiers and invalid Ed25519 signatures to exhaust coordinator CPU and allocate unbounded per-ID rate-limiter state~\cite{douceur2002sybil,pu2020sybil}.
+    \item \textbf{Control-Plane Forgery and Key Compromise:} Injecting spoofed Hop-Link ACKs to trigger silent drops, forged quarantine or revocation notices to isolate honest relays, malformed RFC~7748 torsion points during key exchange, and attempting to decrypt past or future epochs after transient key capture.
+\end{enumerate}
+
+We assume the mesh coordinator (border router) holds an authentic registry of authorized node Ed25519 public keys at provisioning time, and that standard cryptographic primitives (AES-CCM, AES-GCM, ChaCha20-Poly1305, HMAC-SHA256, HKDF-SHA256, X25519, Ed25519) are secure. Physical side-channel attacks (e.g., differential power analysis) and RF physical-layer jamming are outside our protocol scope.
+
+\section{Related Work}
+Security for multi-hop IoT meshes spans link-layer cryptography, E2E object security, intrusion detection, and group key evolution. Table~\ref{tab:related} compares representative systems across seven security and operational dimensions.
+
+\begin{table*}[htbp]
+\caption{Comparison of Mesh-IoT-CryptoGuard with Representative IoT Mesh Security Architectures}
+\begin{center}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+\textbf{System / Standard} & \textbf{E2E AEAD} & \textbf{Per-Hop MAC} & \textbf{Pre-AEAD Dedup} & \textbf{Sybil Cookie} & \textbf{Auth ARQ / Quar.} & \textbf{FS / PCS Epochs} & \textbf{Monotonic NRL} \\
+\midrule
+SPINS (SNEP/$\mu$TESLA)~\cite{perrig2002spins} & Partial & Symmetric & Counter & No & No & No & No \\
+MiniSec~\cite{luk2007minisec} & OCB-like & Network Key & Bloom/Counter & No & No & No & No \\
+RPL Secure Mode~\cite{winter2012rpl,perazzo2017rpl} & No & Link AES-CCM & Optional & No & No & No & No \\
+SVELTE~\cite{raza2013svelte} & No & No & IDS Heuristic & No & Alert Only & No & No \\
+SecTrust-RPL~\cite{airehrour2019sectrust} & No & No & No & Trust Score & Trust Isolation & No & No \\
+GINI-RPL~\cite{pu2020sybil} & No & No & No & Gini Index & Heuristic & No & No \\
+OSCORE (RFC~8613)~\cite{selander2019oscore} & COSE AEAD & No & Replay Window & No & No & Static Context & No \\
+DTLS 1.3 (RFC~9147)~\cite{rescorla2022dtls} & AEAD & No & Anti-Replay & Cookie & Explicit ACK & Handshake FS & No \\
+MLS (RFC~9420)~\cite{barnes2023mls} & Group AEAD & No & Epoch/Gen & No & No & TreeKEM FS/PCS & Epoch Tree \\
+\textbf{Mesh-IoT-CryptoGuard} & \textbf{3 AEAD Suites} & \textbf{X25519+HMAC} & \textbf{$O(1)$ Hop-1} & \textbf{Stateless HMAC} & \textbf{38B ACK / 84B Ed25519} & \textbf{HKDF+X25519 PCS} & \textbf{92B Ed25519} \\
+\bottomrule
+\end{tabular}%
+}
+\label{tab:related}
+\end{center}
+\end{table*}
+
+\subsection{Sensor and RPL Routing Defenses}
+Early WSN suites such as SPINS~\cite{perrig2002spins} and MiniSec~\cite{luk2007minisec} established symmetric authentication and compact IVs for constrained motes, while Karlof and Wagner~\cite{karlof2003secure} showed that single-layer link cryptography cannot prevent compromised insiders from launching sinkhole or selective-forwarding attacks. In RPL~\cite{winter2012rpl,tsao2015rplsecurity}, Wallgren et al.~\cite{wallgren2013routing} demonstrated rank, sinkhole, and version-number attacks in Contiki/Cooja. Subsequent IDS and trust frameworks, including SVELTE~\cite{raza2013svelte}, SecTrust-RPL~\cite{airehrour2019sectrust}, and GINI-RPL~\cite{pu2020sybil}, detect routing anomalies via border-router topology checks, fuzzy trust scores, or Gini-index DIS monitoring, while Airehrour et al.~\cite{airehrour2016secure} surveyed broader secure-routing trade-offs. Unlike purely heuristic IDS approaches, CryptoGuard binds mutable hop headers cryptographically at every link and isolates bad relays deterministically via thresholded integrity tracking and Ed25519-signed quarantine notices.
+
+\subsection{End-to-End Object Security and Wormhole/Sybil Mitigation}
+OSCORE~\cite{selander2019oscore} and COSE~\cite{schaad2017cose,schaad2022cose} protect CoAP payloads end-to-end across untrusted proxies using AEAD~\cite{rogaway2002aead,bellare2000authenticated}, and DTLS~1.3~\cite{rescorla2022dtls} adds anti-replay windows and stateless cookies. However, E2E-only transport does not authenticate hop-count or TTL fields at intermediate mesh relays, leaving forwarders vulnerable to replay amplification and sinkhole loops. For Sybil and wormhole threats, Douceur~\cite{douceur2002sybil} and Newsome et al.~\cite{newsome2004sybil} analyzed identity-inflation defenses, while Hu et al.~\cite{hu2006wormhole} proposed packet leashes against out-of-band tunnels. CryptoGuard complements these mechanisms by placing a stateless 16-byte HMAC cookie and revocation check ahead of Ed25519 verification, preventing CPU and memory exhaustion during join floods.
+
+\subsection{Forward Secrecy and Post-Compromise Group Key Evolution}
+Two-party ratcheting~\cite{perrin2016double} and asynchronous group protocols such as ART~\cite{cohngordon2018ends} and IETF MLS (RFC~9420)~\cite{alwen2020mls,barnes2023mls} achieve FS and PCS via tree-based Diffie-Hellman updates. While TreeKEM scales logarithmically for thousands of chat clients, IoT meshes require ultra-compact wire framing, pre-AEAD epoch filtering, and tight coupling with neighbor admission and routing tables. CryptoGuard adapts X25519~\cite{bernstein2006curve25519,langley2016curve} ephemeral ratcheting, HKDF-SHA256~\cite{krawczyk2010hkdf} chaining, and Ed25519-signed~\cite{bernstein2012ed25519,josefsson2017eddsa} monotonic revocation notices directly into the multi-hop forwarding pipeline.
+
+\section{System and Protocol Design}
+
+\subsection{Dual-Layer Wire Format and Key Separation}
+To protect application payloads from intermediate relays while authenticating routing metadata at every hop, CryptoGuard partitions each data frame into four contiguous segments totaling 64 bytes of fixed overhead (Figure~\ref{fig:wire_pipeline}).
+
+\begin{figure*}[htbp]
+\centering
+\begin{tikzpicture}[
+    font=\footnotesize,
+    node distance=0.45cm and 0.55cm,
+    box/.style={draw, rounded corners=2pt, minimum height=0.75cm, align=center, inner sep=4pt},
+    gate/.style={draw, rounded corners=3pt, fill=blue!6, minimum width=2.25cm, minimum height=0.95cm, align=center, inner sep=3pt},
+    drop/.style={draw, rounded corners=2pt, fill=red!8, text=red!70!black, minimum width=1.85cm, minimum height=0.55cm, align=center, font=\scriptsize},
+    arr/.style={-{Stealth[length=2.2mm]}, thick}
+]
+% Wire format bar
+\node[box, fill=green!10, minimum width=3.7cm] (e2e) {\textbf{E2EHeader} (22 B)\\\scriptsize \texttt{ver|ciph|src|dst|ep|seq}};
+\node[box, fill=orange!12, minimum width=3.1cm, right=0pt of e2e] (hop) {\textbf{HopHeader} (10 B)\\\scriptsize \texttt{prev|next|hops|ttl}};
+\node[box, fill=blue!8, minimum width=4.2cm, right=0pt of hop] (ct) {\textbf{AEAD Ciphertext + Tag}\\\scriptsize Payload + 16 B Tag};
+\node[box, fill=purple!10, minimum width=3.0cm, right=0pt of ct] (hmac) {\textbf{Hop-Link MAC}\\\scriptsize 16 B HMAC-SHA256};
+
+\draw[<->, thick] ([yshift=0.22cm]e2e.north west) -- node[above, font=\scriptsize]{Immutable AEAD AAD (22 B)} ([yshift=0.22cm]e2e.north east);
+\draw[<->, thick] ([yshift=0.22cm]hop.north west) -- node[above, font=\scriptsize]{Mutable Per-Hop (10 B)} ([yshift=0.22cm]hop.north east);
+\draw[<->, thick] ([yshift=0.22cm]hmac.north west) -- node[above, font=\scriptsize]{Pairwise X25519+HKDF} ([yshift=0.22cm]hmac.north east);
+
+% 5-Gate Pipeline below
+\node[gate, below=1.05cm of e2e, xshift=-0.9cm] (g1) {\textbf{Gate 1}\\Quarantine \&\\NRL Check};
+\node[gate, right=0.45cm of g1] (g2) {\textbf{Gate 2}\\TTL \& Hop\\Bounds};
+\node[gate, right=0.45cm of g2] (g3) {\textbf{Gate 3}\\Hop-Link\\MAC Verify};
+\node[gate, right=0.45cm of g3] (g4) {\textbf{Gate 4}\\$O(1)$ Dedup \&\\Monotonicity};
+\node[gate, fill=green!8, right=0.45cm of g4] (g5) {\textbf{Gate 5}\\Relay Rewrap\\or E2E AEAD};
+
+\draw[arr] (g1) -- (g2);
+\draw[arr] (g2) -- (g3);
+\draw[arr] (g3) -- (g4);
+\draw[arr] (g4) -- (g5);
+
+\node[drop, below=0.45cm of g1] (d1) {\texttt{QUARANTINED} /\\\texttt{REVOKED\_NODE}};
+\node[drop, below=0.45cm of g2] (d2) {\texttt{TTL\_EXPIRED} /\\\texttt{HOP\_LIMIT}};
+\node[drop, below=0.45cm of g3] (d3) {\texttt{HOP\_MAC\_INVALID}\\(+Trust Penalty)};
+\node[drop, below=0.45cm of g4] (d4) {\texttt{DUPLICATE\_SEQ} /\\\texttt{HOP\_MONOTONICITY}};
+\node[drop, fill=green!10, text=green!45!black, below=0.45cm of g5] (d5) {Forward / Deliver\\Commit LRU};
+
+\draw[arr, red!70!black] (g1) -- (d1);
+\draw[arr, red!70!black] (g2) -- (d2);
+\draw[arr, red!70!black] (g3) -- (d3);
+\draw[arr, red!70!black] (g4) -- (d4);
+\draw[arr, green!45!black] (g5) -- (d5);
+\end{tikzpicture}
+\caption{Dual-layer wire format (64~B fixed overhead) and five-gate pre-AEAD verification pipeline. Gates~1--4 execute in $O(1)$ time and reject replays, sinkhole regressions, and forged hop headers prior to E2E AEAD decryption.}
+\label{fig:wire_pipeline}
+\end{figure*}
+
+\begin{enumerate}
+    \item \textbf{Immutable E2E Header (22 B):} Encodes protocol version (2~B, \texttt{0x0100}), cipher suite identifier (2~B), source ID (4~B), destination ID (4~B), epoch counter (2~B), and 64-bit sequence number (8~B). This 22-byte header is passed verbatim as Associated Data (AAD) to the E2E AEAD cipher (\texttt{AES-128-CCM}~\cite{schaad2017cose}, \texttt{AES-256-GCM}~\cite{mcgrew2008interface}, or \texttt{ChaCha20-Poly1305}~\cite{nir2018chacha20}).
+    \item \textbf{Mutable Hop Header (10 B):} Encodes previous hop (4~B), next hop (4~B), \texttt{hop\_count} (1~B), and \texttt{ttl} (1~B). Relays update only these 10 bytes (\texttt{prev\_hop} $\leftarrow$ self, \texttt{hop\_count} $+ 1$, \texttt{ttl} $- 1$) without holding E2E keys.
+    \item \textbf{AEAD Ciphertext and Tag ($L + 16$ B):} Encrypts the $L$-byte application payload under a domain-separated E2E key $K_{\text{e2e}}$ and deterministic XOR-IV nonce derived via HKDF-SHA256~\cite{krawczyk2010hkdf}:
+    \begin{equation}
+        N(\text{seq}) = IV_{\text{static}} \oplus \big(\text{epoch}_{16} \parallel 0_{16} \parallel \text{seq}_{64}\big)
+    \end{equation}
+    padded by one leading zero byte for 13-byte \texttt{AES-128-CCM} nonces.
+    \item \textbf{Pairwise Hop-Link MAC (16 B):} A truncated \texttt{HMAC-SHA256}~\cite{krawczyk1997hmac} tag computed over the entire preceding frame (\texttt{E2EHeader || HopHeader || Ciphertext || E2E\_Tag}) using a 256-bit pairwise link key $K_{\text{link}}(u, v)$ derived via X25519 ECDH~\cite{langley2016curve} and HKDF-SHA256 sorted by canonical node IDs $(\min(u,v), \max(u,v))$. Binding the Hop-Link MAC across both the mutable hop header and the E2E ciphertext prevents an attacker from transplanting a valid \texttt{(HopHeader, HopMAC)} pair onto a different payload.
+\end{enumerate}
+
+\subsection{Five-Gate Pre-AEAD Admission and Sybil Filtering}
+Every node executes five ordered checks before forwarding or invoking E2E AEAD decryption (Algorithm~\ref{alg:forward}). All mutable node state (the bounded deduplication LRU, neighbor trust counters, and telemetry) is guarded by a reentrant lock to preserve atomicity under concurrent flows.
+
+\begin{algorithm}[htbp]
+\caption{Five-Gate Pre-AEAD Frame Admission}
+\label{alg:forward}
+\begin{algorithmic}[1]
+\Require Wire frame $F$, local node ID $v$, neighbor link keys $\{K_{\text{link}}\}$, dedup LRU $\mathcal{D}$, trust tracker $\mathcal{T}$, NRL $\mathcal{R}$
+\If{$|F| < 64$} \Return \textsc{Drop}(\texttt{MALFORMED\_FRAME}) \EndIf
+\State Parse $H_{\text{e2e}}$ (22~B), $H_{\text{hop}}$ (10~B), $C_{\text{aead}}$, and $\tau_{\text{hop}}$ (16~B)
+\If{$H_{\text{hop}}.\text{prev} \in \mathcal{T}.\text{quarantined}$} \Return \textsc{Drop}(\texttt{QUARANTINED\_RELAY}) \EndIf
+\If{$\mathcal{R}.\text{IsRevoked}(H_{\text{e2e}}.\text{src}, H_{\text{e2e}}.\text{ep}) \lor \mathcal{R}.\text{IsRevoked}(H_{\text{hop}}.\text{prev})$}
+    \State \Return \textsc{Drop}(\texttt{REVOKED\_NODE})
+\EndIf
+\If{$H_{\text{hop}}.\text{ttl} = 0 \lor H_{\text{hop}}.\text{hops} > H_{\max}$} \Return \textsc{Drop}(\texttt{BOUNDS\_ERR}) \EndIf
+\State Look up $K_{\text{link}}(v, H_{\text{hop}}.\text{prev})$; verify $\tau_{\text{hop}} \stackrel{?}{=} \text{HMAC}_{16}(K_{\text{link}}, F_{[:-16]})$
+\If{MAC invalid}
+    \State $\mathcal{T}.\text{RecordViolation}(H_{\text{hop}}.\text{prev})$
+    \State \Return \textsc{Drop}(\texttt{HOP\_LINK\_MAC\_INVALID})
+\EndIf
+\State $k \leftarrow (H_{\text{e2e}}.\text{src}, H_{\text{e2e}}.\text{ep}, H_{\text{e2e}}.\text{seq})$
+\If{$k \in \mathcal{D}$}
+    \If{$H_{\text{hop}}.\text{hops} < \mathcal{D}[k]$} \Return \textsc{Drop}(\texttt{HOP\_MONOTONICITY}) \EndIf
+    \State \Return \textsc{Drop}(\texttt{DUPLICATE\_SEQ\_LOOP}) \Comment{ARQ re-ACKs if verified}
+\EndIf
+\If{$v \neq H_{\text{e2e}}.\text{dst}$}
+    \State $\mathcal{D}.\text{Commit}(k, H_{\text{hop}}.\text{hops})$
+    \State Update $H_{\text{hop}}'$, sign $\tau_{\text{hop}}'$, forward to next hop
+\Else
+    \State Verify E2E AEAD($K_{\text{e2e}}[H_{\text{e2e}}.\text{ep}], N, C_{\text{aead}}, H_{\text{e2e}}$)
+    \If{AEAD invalid}
+        \State $\mathcal{T}.\text{RecordViolation}(H_{\text{hop}}.\text{prev})$; \Return \textsc{Drop}(\texttt{E2E\_TAG\_INVALID})
+    \EndIf
+    \State $\mathcal{D}.\text{Commit}(k, H_{\text{hop}}.\text{hops})$; \Return \textsc{Deliver}(plaintext)
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+Crucially, Gate~3 (Hop-Link MAC) precedes Gate~4 (LRU lookup), and Gate~5 (E2E AEAD) precedes LRU commitment at the destination. Consequently, an adversary injecting unauthenticated frames cannot poison $\mathcal{D}$ to block subsequent legitimate packets with the same sequence number. In addition, Hop-1 relays drop replay storms at Gate~4 before forwarding, eliminating downstream hop transmissions and destination AEAD invocations.
+
+For neighbor admission, the Sybil join limiter evaluates four ordered checks: (1) constant-time verification of a stateless 16-byte \texttt{HMAC-SHA256} cookie over $(\text{node\_id} \parallel \text{ed25519\_pub} \parallel \text{nonce})$; (2) NRL revocation lookup; (3) trusted public-key registry lookup; and (4) a monotonic nanosecond token bucket ($\text{burst}=8.0$, $\text{refill}=10.0$/s). Only requests passing all four gates invoke OpenSSL Ed25519 verification, preventing both CPU exhaustion and memory allocation for spoofed Sybil identifiers.
+
+\subsection{Authenticated Hop-Link ARQ and Self-Healing Quarantine}
+When a relay accumulates $\theta = 3$ cryptographic or monotonicity violations in its neighbor trust tracker, the detecting node marks that neighbor quarantined and broadcasts an 84-byte Ed25519-signed quarantine notice (\texttt{MQNT}: \texttt{!4sIIQ64s}). Peers verify the reporter's signature against the trusted Ed25519 registry before updating their local quarantine set and recomputing shortest-path routes via Breadth-First Search (BFS) over non-quarantined, non-revoked links (Figure~\ref{fig:quarantine_arq}).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    font=\scriptsize,
+    node distance=0.55cm and 0.65cm,
+    st/.style={draw, rounded corners=3pt, fill=blue!6, minimum width=2.0cm, minimum height=0.65cm, align=center},
+    bad/.style={draw, rounded corners=3pt, fill=red!8, minimum width=2.0cm, minimum height=0.65cm, align=center},
+    good/.style={draw, rounded corners=3pt, fill=green!10, minimum width=2.0cm, minimum height=0.65cm, align=center},
+    arr/.style={-{Stealth[length=2mm]}, thick}
+]
+\node[st] (rx) {Inbound Frame\\on Selector};
+\node[st, below=0.55cm of rx] (demux) {Length Demux\\$|F|=38$ vs $\ge 64$};
+\node[good, right=0.8cm of demux] (ack) {\texttt{HopAckFrame}\\Verify Pairwise MAC\\Wake TX Worker};
+\node[st, below=0.65cm of demux] (gates) {Gates 1--4\\Hop MAC + Dedup};
+\node[good, left=0.75cm of gates] (reack) {ARQ Retry\\(\texttt{hop\_mac\_verified})\\Re-emit 38B ACK\\(0 Trust Penalty)};
+\node[bad, below=0.65cm of gates] (viol) {MAC / Tag /\\Monotonicity Fail\\Violations $\ge 3$?};
+\node[bad, right=0.8cm of viol] (quar) {Quarantine Relay\\Broadcast 84B \texttt{MQNT}\\BFS Reroute};
+
+\draw[arr] (rx) -- (demux);
+\draw[arr] (demux) -- node[above]{38~B} (ack);
+\draw[arr] (demux) -- node[left]{$\ge 64$~B} (gates);
+\draw[arr] (gates) -- node[above, align=center]{Dup\\MAC OK} (reack);
+\draw[arr] (gates) -- node[left]{Fail} (viol);
+\draw[arr] (viol) -- node[above]{Yes} (quar);
+\end{tikzpicture}
+\caption{Control-plane demultiplexing, benign ARQ retry handling (zero false-positive trust penalties), and thresholded Ed25519 quarantine with BFS rerouting.}
+\label{fig:quarantine_arq}
+\end{figure}
+
+To recover from Gilbert-Elliott burst fades and CSMA/CA collisions without false-positive trust penalties, each hop pairs data forwarding with a 38-byte \texttt{HopAckFrame} (\texttt{MACK}: \texttt{!4sIIHQ16s}) authenticated by pairwise \texttt{HMAC-SHA256}. Because $38 < 64$ (the minimum data frame length), the non-blocking \texttt{selectors.DefaultSelector} RX loop demultiplexes ACKs and data frames in $O(1)$ without ambiguity. If a returning ACK drops over the wireless channel, the upstream TX worker's bounded retry timer fires and re-sends the frame. The downstream receiver observes \texttt{DUPLICATE\_SEQ\_LOOP} alongside \texttt{hop\_mac\_verified = True}, suppresses redundant forwarding or E2E decryption, and re-emits the authenticated \texttt{HopAckFrame} with zero trust violations.
+
+\subsection{Key-Evolving Epochs and Monotonic Node Revocation}
+Static session keys expose historical traffic upon node capture and cannot exclude revoked members. CryptoGuard organizes communication into discrete epochs $e \ge 1$ managed by a key-evolving epoch schedule (Algorithm~\ref{alg:epoch}). A symmetric-only step derives the next epoch key $K_{\text{epoch}}^{(e)}$ and chaining key $C^{(e)}$ via HKDF-SHA256:
 \begin{equation}
-\resizebox{0.96\columnwidth}{!}{$K_{\text{epoch}}^{(e)}, C^{(e)} = \text{HKDF}_{64}\!\left(C^{(e-1)},\ \text{X25519}(sk_{\text{eph}}, pk_{\text{eph}}),\ \text{info}_e\right)$}
+\resizebox{0.96\columnwidth}{!}{$K_{\text{epoch}}^{(e)}, C^{(e)} = \text{HKDF}_{64}\!\left(C^{(e-1)},\ 0_{32},\ \text{"mesh-sym-epoch-v1:"} \parallel e\right)$}
 \end{equation}
-Prior to ECDH, \texttt{validate\_x25519\_public\_bytes} masks bit 255 and rejects all 14 canonical RFC~7748 Section~6.1 low-order torsion points, followed by constant-time zero shared-secret verification. Retired epoch keys below \texttt{current\_epoch - retain\_grace\_epochs} are purged from memory for Forward Secrecy (FS), dropping late replays pre-AEAD with \texttt{STALE\_EPOCH\_KEY}. Membership revocation and group rekeying use two signed control frames: a 92-byte \texttt{NodeRevocationNotice} (\texttt{!4sIIHIHQ64s}) enforcing monotonic \texttt{crl\_seq} updates in \texttt{NodeRevocationList} to drop revoked peers pre-AEAD (\texttt{REVOKED\_NODE}), and a 116-byte \texttt{EpochRekeyNotice} (\texttt{!4sIHHQ32s64s}) paired with \texttt{GroupRekeyDistributor} X25519+\texttt{ChaCha20-Poly1305} key envelopes issued strictly to non-revoked members.
+To recover from chaining-key compromise (Post-Compromise Security), an ephemeral X25519 PCS ratchet mixes fresh ECDH entropy into the HKDF extract phase:
+\begin{equation}
+\resizebox{0.96\columnwidth}{!}{$K_{\text{epoch}}^{(e)}, C^{(e)} = \text{HKDF}_{64}\!\left(C^{(e-1)},\ \text{X25519}(sk_{\text{eph}}, pk_{\text{eph}}),\ \text{"mesh-pcs-epoch-v2:"} \parallel e\right)$}
+\end{equation}
+Prior to every scalar multiplication, public keys undergo RFC~7748 Section~6.1 validation: bit~255 is masked, all 14 canonical low-order torsion points (7 unmasked and 7 bit-255-masked encodings) are rejected, and all-zero shared secrets are rejected in constant time. Once the epoch advances past a configurable grace window $g$, keys for $e' < e - g$ are purged from memory for Forward Secrecy, causing late replays to fail pre-AEAD with \texttt{STALE\_EPOCH\_KEY}.
 
-\subsection{Formal Security Invariants \& Complexity}
-\texttt{MeshDefenseNode} guards its deduplication LRU, trust table, and telemetry behind a reentrant \texttt{RLock}, while \texttt{MeshSecurityProofAuditor} verifies eight formal invariants (\texttt{INV-1} through \texttt{INV-8})~\cite{krawczyk1997hmac,langley2016curve,josefsson2017eddsa}:
-(1) \textbf{INV-1}: E2E header, ciphertext, and tag bit flips fail AEAD across all three cipher suites without committing deduplication state;
-(2) \textbf{INV-2}: \texttt{HopHeader} mutations and cross-frame \texttt{(HopHeader, HopMAC)} transplants fail pre-AEAD;
-(3) \textbf{INV-3}: Hop-1 $O(1)$ deduplication drops replays and sinkhole hop-count regressions pre-AEAD without invalid-MAC cache poisoning;
-(4) \textbf{INV-4}: Invalid cookies, revoked peers, and unknown IDs drop prior to token-bucket allocation and Ed25519 checks;
-(5) \textbf{INV-5}: Pairwise \texttt{HopAckFrame} MACs drop spoofed ACKs and \texttt{QuarantineNotice} checks reject forged isolations while keeping benign ARQ retries at zero false-positive violations;
-(6) \textbf{INV-6}: All 14 RFC~7748 torsion points fail pre-ECDH and HKDF contexts separate keys across node pairs, epochs, and ciphers;
-(7) \textbf{INV-7}: Purged epoch keys block past frames (FS) while X25519 PCS ratcheting heals chaining-key state capture;
-(8) \textbf{INV-8}: Stale \texttt{crl\_seq} rollbacks fail verification, revoked peers are omitted from \texttt{EpochKeyEnvelope}s, and post-revocation traffic drops pre-AEAD.
-Per-frame wire overhead is fixed at 64~B, forwarding runs in $O(1)$ time with $O(C)$ dedup space, and group rekeying scales linearly as $O(N-R)$.
+\begin{algorithm}[htbp]
+\caption{Torsion-Checked PCS Epoch Ratchet and NRL Exclusion}
+\label{alg:epoch}
+\begin{algorithmic}[1]
+\Require Chaining key $C^{(e-1)}$, ephemeral keypair $(sk_{\text{eph}}, pk_{\text{eph}})$, peer ephemeral $pk'_{\text{eph}}$, NRL $\mathcal{R}$, active members $\mathcal{M}$
+\State Validate $pk'_{\text{eph}}$: mask bit 255, reject if in 14 RFC~7748 torsion points
+\State $Z \leftarrow \text{X25519}(sk_{\text{eph}}, pk'_{\text{eph}})$
+\If{$Z = 0_{32}$ (constant-time)} \Return \textsc{Abort}(\texttt{INVALID\_X25519\_KEY}) \EndIf
+\State $(K_{\text{epoch}}^{(e)}, C^{(e)}) \leftarrow \text{HKDF}_{64}(C^{(e-1)}, Z, \text{"mesh-pcs-epoch-v2:"} \parallel e)$
+\State Purge retired $E2E$ session keys for all $e' < e - g$
+\ForAll{$m \in \mathcal{M} \setminus \mathcal{R}.\text{revoked\_ids}$}
+    \State Wrap $K_{\text{epoch}}^{(e)}$ into \texttt{EpochKeyEnvelope} via X25519+ChaCha20-Poly1305
+\EndFor
+\State Broadcast 116~B Ed25519-signed \texttt{EpochRekeyNotice} (\texttt{MRKY})
+\end{algorithmic}
+\end{algorithm}
+
+Membership revocation uses a 92-byte Ed25519-signed \texttt{NodeRevocationNotice} (\texttt{MNRV}: \texttt{!4sIIHIHQ64s}) carrying a monotonic \texttt{crl\_seq} and \texttt{effective\_epoch}. Nodes reject stale \texttt{crl\_seq} rollbacks and untrusted issuers, evict revoked peers from link/E2E key tables and BFS routing paths, omit them from future \texttt{EpochKeyEnvelope} distributions, and drop their frames pre-AEAD.
+
+\section{Security Analysis}
+We separate our security argument into (1) symbolic/cryptographic reductions from standard assumptions and (2) automated property-based verification of the concrete state machine.
+
+\subsection{Cryptographic and Protocol Security Arguments}
+\textbf{E2E Confidentiality and Non-Malleability (IND-CPA / INT-CT):} Because \texttt{AES-128-CCM}, \texttt{AES-256-GCM}, and \texttt{ChaCha20-Poly1305} are nonce-respecting AEAD schemes~\cite{rogaway2002aead,bellare2000authenticated} keyed with HKDF-SHA256 domain-separated material and unique $(\text{epoch}_{16}, \text{seq}_{64})$ XOR-IV nonces, no intermediate relay without $K_{\text{e2e}}$ can recover plaintext or forge valid tags. Binding the 22-byte \texttt{E2EHeader} as AAD ensures that any modification to \texttt{src\_id}, \texttt{dst\_id}, \texttt{epoch}, \texttt{seq\_num}, or ciphertext fails E2E verification even when a compromised last-hop relay holds a valid neighbor link key.
+
+\textbf{Hop-Header Integrity and Anti-Transplantation:} Under EUF-CMA security of \texttt{HMAC-SHA256}~\cite{krawczyk1997hmac}, an external adversary without $K_{\text{link}}(u, v)$ cannot forge a 16-byte Hop-Link MAC (forging probability $2^{-128}$ per attempt). Because the MAC covers \texttt{E2EHeader || HopHeader || Ciphertext || E2E\_Tag}, transplanting a valid \texttt{(HopHeader, HopMAC)} pair from frame $B$ onto frame $A$ fails Gate~3 pre-AEAD.
+
+\textbf{Pre-AEAD Loop and Sinkhole Prevention:} At the first hop, Gate~4 checks $(src, epoch, seq)$ in $\mathcal{D}$ only after Gate~3 verifies the pairwise Hop-Link MAC. Thus, unauthenticated frames cannot pollute $\mathcal{D}$, while legitimate replays and sinkhole \texttt{hop\_count} regressions are rejected in $O(1)$ before forwarding or E2E decryption.
+
+\textbf{Pre-Ed25519 Sybil Isolation:} Under PRF security of \texttt{HMAC-SHA256}, an adversary without the coordinator's cookie secret cannot forge valid 16-byte cookies for arbitrary spoofed node IDs. Invalid cookies, revoked IDs, and unregistered IDs drop before token-bucket allocation or Ed25519 verification, bounding memory to registered peers and isolating signature CPU.
+
+\textbf{Forward Secrecy, PCS, and Monotonic Revocation:} Purging keys below $e - g$ ensures that compromising state at epoch $e$ yields no information about $e' < e - g$ (FS), assuming one-wayness of HKDF-SHA256. Conversely, if $C^{(e-1)}$ is leaked, an ephemeral X25519 exchange~\cite{langley2016curve} with torsion-point rejection injects fresh Diffie-Hellman entropy inaccessible to passive observers (PCS). Monotonic \texttt{crl\_seq} enforcement under trusted Ed25519 signatures~\cite{josefsson2017eddsa} prevents CRL rollback attacks, and omitting revoked nodes from \texttt{EpochKeyEnvelope}s enforces post-revocation confidentiality.
+
+\subsection{Automated Property-Based Verification (INV-1 to INV-8)}
+To verify that the implemented state machine enforces these properties without bypasses or lock-ordering bugs, we built a deterministic property-based audit harness inspired by QuickCheck~\cite{claessen2000quickcheck}. Rather than claiming a machine-checked formal proof in a theorem prover, this harness executes 372 adversarial trials across eight concrete invariants (\texttt{INV-1} through \texttt{INV-8}). Table~\ref{tab:invariants} summarizes the invariants, RFC/standard anchors, trial counts, and observed outcomes. All 8/8 invariants passed (372/372 trials).
+
+\begin{table*}[htbp]
+\caption{Automated Property-Based Security Invariant Verification Summary (372 Trials)}
+\begin{center}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccc}
+\toprule
+\textbf{ID} & \textbf{Verified Protocol Property} & \textbf{Standard Anchor} & \textbf{Trials} & \textbf{Observed Result} \\
+\midrule
+\texttt{INV-1} & E2E AAD, ciphertext, and tag bit-flips fail AEAD across all 3 ciphers; no LRU poisoning & RFC 8152 / 5116 / 8439 & 30 & 30/30 PASS \\
+\texttt{INV-2} & \texttt{HopHeader} mutations and cross-frame \texttt{(HopHeader, HopMAC)} transplants fail pre-AEAD & RFC 2104 / 5869 & 27 & 27/27 PASS \\
+\texttt{INV-3} & Hop-1 $O(1)$ dedup drops replays and sinkhole regressions pre-AEAD; invalid MACs do not poison LRU & Internal State Machine & 62 & 62/62 PASS \\
+\texttt{INV-4} & Invalid cookies, revoked peers, and unknown IDs drop pre-Ed25519 with 1 bucket allocated & RFC 8032 & 90 & 90/90 PASS \\
+\texttt{INV-5} & Pairwise \texttt{HopAckFrame} MACs drop spoofed ACKs; Ed25519 rejects forged quarantines; ARQ FP=0 & RFC 2104 / 8032 & 40 & 40/40 PASS \\
+\texttt{INV-6} & All 14 RFC~7748 torsion points fail pre-ECDH; HKDF keys domain-separated across pairs/epochs/ciphers & RFC 7748 / 5869 & 38 & 38/38 PASS \\
+\texttt{INV-7} & Purged epoch secrets block past frames (FS); X25519 PCS ratchet heals chaining-key capture & RFC 5869 / 7748 & 50 & 50/50 PASS \\
+\texttt{INV-8} & Stale \texttt{crl\_seq} rollbacks fail; revoked nodes omitted from key envelopes; traffic drops pre-AEAD & RFC 8032 / 8439 & 35 & 35/35 PASS \\
+\bottomrule
+\end{tabular}%
+}
+\label{tab:invariants}
+\end{center}
+\end{table*}
+
+\section{Implementation and Experimental Setup}
+
+\subsection{Daemon Architecture and Socket Isolation}
+We implemented Mesh-IoT-CryptoGuard in Python~3.14.4 backed by OpenSSL~C cryptographic primitives via the \texttt{cryptography} library. To evaluate multi-hop forwarding over real kernel IPC without altering host wireless interfaces, each node executes an independent \texttt{selectors.DefaultSelector} event loop bound strictly to a private temporary \texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} path or a \texttt{127.0.0.1} loopback UDP socket. When Hop-Link ARQ is enabled, an asynchronous TX worker thread manages bounded retry timers (\texttt{max\_retries=3}, \texttt{ack\_timeout\_s=12~ms}) via \texttt{threading.Event} wakeups so the RX selector remains non-blocking.
+
+\subsection{Python GIL vs. OpenSSL C Execution}
+A key systems consideration in our testbed is the boundary between Python bytecode and OpenSSL C. Symmetric AEAD (\texttt{AES-128-CCM}, \texttt{AES-256-GCM}, \texttt{ChaCha20-Poly1305}), \texttt{HMAC-SHA256}, \texttt{HKDF-SHA256}, X25519, and Ed25519 execute in native OpenSSL C extensions. However, frame parsing, LRU dictionary lookups, lock acquisition, and socket scheduling execute inside the CPython interpreter under the Global Interpreter Lock (GIL). Consequently, absolute single-thread microbenchmark latencies reflect OpenSSL C crypto plus CPython wrapper overhead (a few microseconds), whereas multi-threaded shared-object benchmarks reveal lock and GIL contention effects that we explicitly quantify in Section~\ref{sec:eval_scale}.
+
+\subsection{Testbed Hardware and Methodology}
+All experiments ran on a 16-core Intel Core Ultra 9 285H under Linux \texttt{7.0.0-44-generic}. Host wireless interface \texttt{wlo1} remained untouched. We report mean, median (P50), interquartile range (IQR), P95, P99, coefficient of variation (CV), tail amplification ratio (P99/P50), and Student-$t$ 95\% confidence intervals over 20 independent trials for dispersion sweeps.
 
 \section{Empirical Evaluation}
-Experiments ran on a 16-core Intel Core Ultra 9 285H (Linux \texttt{7.0.0-44-generic}, Python 3.14.4, OpenSSL C) across in-memory graphs, isolated \texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} channels, and \texttt{127.0.0.1} loopback UDP links without altering host interface \texttt{wlo1}.
+\label{sec:eval}
+
+\subsection{Dual-Layer Cipher Microbenchmarks and 4-Hop Transport}
+Table~\ref{tab:ciphers} reports 2,000-frame microbenchmarks across 64~B, 256~B, and 1,024~B payloads.
 
 \begin{table}[htbp]
 \caption{Dual-Layer Cipher Microbenchmarks (2,000 Frames)}
@@ -82,7 +365,42 @@ Experiments ran on a 16-core Intel Core Ultra 9 285H (Linux \texttt{7.0.0-44-gen
 \end{center}
 \end{table}
 
-As shown in Table~\ref{tab:ciphers}, intermediate relay re-wrapping takes 4.76--6.09~$\mu$s with zero E2E key exposure. Over 500 synchronous 4-hop \texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} transmissions (256~B), delivery reached 9,769.0~pkt/s (\texttt{AES-128-CCM}), 10,107.0~pkt/s (\texttt{AES-256-GCM}), and 10,171.3~pkt/s (\texttt{ChaCha20-Poly1305}). Under an 80\% 4-hop replay storm (5,000 frames), Hop-1 \texttt{BoundedDedupCache} dropped 4,000/4,000 replays pre-AEAD, cutting mesh CPU wall time by 67.9\% (237.96~ms to 76.34~ms) on \texttt{AES-128-CCM} and 67.0\% (231.42~ms to 76.27~ms) on \texttt{ChaCha20-Poly1305}. Against an 85\% Sybil join flood (2,000 requests), \texttt{SybilJoinLimiter} blocked 1,700/1,700 forged requests prior to Ed25519 (reducing OpenSSL Ed25519 calls by 85.0\%, 45.42~ms to 39.33~ms).
+\textbf{Root-Cause Analysis:} Intermediate relay hop re-wrapping takes 4.76--6.09~$\mu$s across all suites because relays only verify and recompute a 16-byte \texttt{HMAC-SHA256} tag without touching E2E AEAD state. \texttt{AES\_256\_GCM} achieves the lowest sealing latency (6.33--7.44~$\mu$s, 131.2~MiB/s at 1,024~B) because Intel AES-NI and PCLMULQDQ instructions pipeline GHASH and AES-CTR in hardware, whereas \texttt{AES\_128\_CCM} requires sequential CBC-MAC passes and incurs higher per-call OpenSSL EVP setup overhead at 64~B (9.56~$\mu$s). Over 500 synchronous 4-hop \texttt{AF\_UNIX} \texttt{SOCK\_DGRAM} transmissions at 256~B, delivery reached 9,769.0~pkt/s (102.37~$\mu$s) for \texttt{AES\_128\_CCM}, 10,107.0~pkt/s (98.94~$\mu$s) for \texttt{AES\_256\_GCM}, and 10,171.3~pkt/s (98.32~$\mu$s) for \texttt{ChaCha20-Poly1305}.
+
+\subsection{Replay Storm, Sybil Join Flood, and Self-Healing Quarantine}
+Under an 80\% 4-hop replay storm (5,000 frames at 1,024~B, 4,000 replays), an undefended 4-hop pipeline executed 20,000 hop checks and 5,000 E2E AEAD decryptions, consuming 237.96~ms (\texttt{AES\_128\_CCM}) and 231.42~ms (\texttt{ChaCha20-Poly1305}). Enabling Hop-1 deduplication blocked 4,000/4,000 (100\%) replays prior to forwarding, reducing E2E AEAD calls to 1,000 and cutting total mesh CPU time by \textbf{67.9\%} (76.34~ms) and \textbf{67.0\%} (76.27~ms). The 67\%--68\% reduction arises because dropping a replay at Hop~1 avoids three downstream relay re-wraps plus one destination AEAD open.
+
+Against an 85\% Sybil join flood (2,000 requests, 1,700 forged), stateless cookie filtering blocked 1,700/1,700 (100\%) forged joins prior to Ed25519, cutting OpenSSL Ed25519 invocations by \textbf{85.0\%} (from 2,000 to 300) and reducing wall time from 45.42~ms to 39.33~ms (-13.4\%) while admitting 300/300 valid nodes. On an x86\_64 host with AVX2 Ed25519, CPython wrapper overhead narrows the wall-time gap, whereas on constrained Cortex-M4/M33 microcontrollers where Ed25519 takes tens of milliseconds, eliminating 85\% of signature checks yields proportional energy and CPU savings.
+
+When compromised Relay~4 mutated E2E ciphertext bits while re-signing valid Hop-Link MACs over 500 packets, the sink quarantined Relay~4 at packet~\#3 and BFS rerouting recovered \textbf{497/500 (99.4\%)} delivery in 27.57~ms.
+
+\subsection{Selector Daemon Baselines and Wireless Stress Recovery}
+Table~\ref{tab:daemons} summarizes clean 4-hop \texttt{MeshDaemonCluster} baselines (500 packets, 256~B). Unacknowledged \texttt{AF\_UNIX\_DGRAM} sustained 779.8~fps (\texttt{CHACHA20\_POLY1305}, P50 1,071.8~$\mu$s) and 738.2~fps (\texttt{AES\_256\_GCM}), while \texttt{127.0.0.1} \texttt{LOOPBACK\_UDP} reached 732.2~fps (\texttt{AES\_256\_GCM}). Enabling Hop-Link ARQ halves throughput to 307.6--375.0~fps and roughly doubles P50 latency (2,235.2--2,775.1~$\mu$s) because each hop awaits an explicit 38-byte \texttt{HopAckFrame} round-trip before advancing the TX window. In concurrent scaling on \texttt{LOOPBACK\_UDP} (400 frames, \texttt{CHACHA20\_POLY1305}, ARQ), throughput rose modestly from 324.7~fps ($w=1$, P50 2,624.1~$\mu$s) to 347.2~fps ($w=4$, P50 10,369.1~$\mu$s) and 363.5~fps ($w=8$, P50 20,399.6~$\mu$s, P99 31,553.0~$\mu$s) at 100.0\% PDR, bounded by serialized per-relay TX ARQ queuing.
+
+\begin{table}[htbp]
+\caption{Clean 4-Hop Selector Daemon Baselines (500 Pkts, 256 B)}
+\begin{center}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{llcccc}
+\toprule
+\textbf{Transport} & \textbf{Cipher} & \textbf{ARQ} & \textbf{Rate (fps)} & \textbf{P50 ($\mu$s)} & \textbf{P99 ($\mu$s)} \\
+\midrule
+\texttt{AF\_UNIX\_DGRAM} & \texttt{AES\_256\_GCM} & Off & 738.2 & 1,099.4 & 1,290.1 \\
+\texttt{AF\_UNIX\_DGRAM} & \texttt{AES\_256\_GCM} & On & 357.8 & 2,391.6 & 3,385.4 \\
+\texttt{AF\_UNIX\_DGRAM} & \texttt{CHACHA20\_P1305} & Off & 779.8 & 1,071.8 & 1,239.2 \\
+\texttt{AF\_UNIX\_DGRAM} & \texttt{CHACHA20\_P1305} & On & 375.0 & 2,235.2 & 3,470.9 \\
+\texttt{LOOPBACK\_UDP} & \texttt{AES\_256\_GCM} & Off & 732.2 & 1,140.4 & 1,302.9 \\
+\texttt{LOOPBACK\_UDP} & \texttt{AES\_256\_GCM} & On & 307.6 & 2,775.1 & 4,340.2 \\
+\texttt{LOOPBACK\_UDP} & \texttt{CHACHA20\_P1305} & Off & 529.0 & 1,517.5 & 2,269.0 \\
+\texttt{LOOPBACK\_UDP} & \texttt{CHACHA20\_P1305} & On & 328.3 & 2,607.2 & 3,857.5 \\
+\bottomrule
+\end{tabular}
+}
+\label{tab:daemons}
+\end{center}
+\end{table}
+
+Figure~\ref{fig:wireless_pdr} and Table~\ref{tab:wireless} evaluate 250-packet 4-worker \texttt{AF\_UNIX\_DGRAM} flows across three Gilbert-Elliott fade and IEEE 802.15.4 CSMA/CA stress tiers. Without Hop-Link ARQ, 4-hop PDR collapses from 84.8\% (Mild) to 59.2\% (Moderate) and 34.8\% (Severe) due to multiplicative per-hop loss. Authenticated Hop-Link ARQ (\texttt{max\_retries=3}, 12~ms timeout) restores PDR to \textbf{100.0\%} (Mild/Moderate) and \textbf{98.8\%} (Severe), while \texttt{BoundedDedupCache} absorbs 48, 111, and 173 duplicate retries pre-AEAD with \textbf{zero} false-positive quarantines.
 
 \begin{table}[htbp]
 \caption{Gilbert-Elliott \& CSMA/CA Sweep (250 Pkts, 4 Workers, \texttt{AF\_UNIX})}
@@ -90,11 +408,11 @@ As shown in Table~\ref{tab:ciphers}, intermediate relay re-wrapping takes 4.76--
 \resizebox{\columnwidth}{!}{%
 \begin{tabular}{lcccc}
 \toprule
-\textbf{Tier} & \textbf{No-ARQ PDR} & \textbf{ARQ PDR} & \textbf{Retries / Suppr.} & \textbf{FP} \\
+\textbf{Tier (Fade/Coll/ACK)} & \textbf{No-ARQ PDR} & \textbf{ARQ PDR} & \textbf{Retries / Suppr.} & \textbf{P50 / P99 ($\mu$s)} \\
 \midrule
-Mild (2\%/2\%/5\%) & 84.8\% & 100.0\% & 93 / 48 & 0 \\
-Moderate (5\%/5\%/10\%) & 59.2\% & 100.0\% & 284 / 111 & 0 \\
-Severe (10\%/8\%/15\%) & 34.8\% & 98.8\% & 463 / 173 & 0 \\
+Mild (2\%/2\%/5\%) & 84.8\% & 100.0\% & 93 / 48 & 16,482.7 / 46,120.1 \\
+Moderate (5\%/5\%/10\%) & 59.2\% & 100.0\% & 284 / 111 & 29,488.7 / 89,715.9 \\
+Severe (10\%/8\%/15\%) & 34.8\% & 98.8\% & 463 / 173 & 41,211.9 / 121,872.3 \\
 \bottomrule
 \end{tabular}
 }
@@ -102,9 +420,37 @@ Severe (10\%/8\%/15\%) & 34.8\% & 98.8\% & 463 / 173 & 0 \\
 \end{center}
 \end{table}
 
-On clean 4-hop \texttt{MeshDaemonCluster} baselines (500 packets, 256~B), \texttt{AF\_UNIX\_DGRAM} sustained 779.8~fps (P50 1,071.8~$\mu$s, P99 1,239.2~$\mu$s) with \texttt{ChaCha20-Poly1305} (\texttt{ARQ=False}) and 375.0~fps with ARQ, while \texttt{127.0.0.1} \texttt{LOOPBACK\_UDP} reached 732.2~fps unacknowledged (\texttt{AES-256-GCM}) and 328.3~fps with ARQ. In concurrent multi-flow scaling (400 frames, \texttt{LOOPBACK\_UDP}, ARQ), throughput rose from 324.7~fps ($w=1$) to 363.5~fps ($w=8$) at 100.0\% PDR.
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    ybar,
+    width=\columnwidth,
+    height=5.2cm,
+    bar width=11pt,
+    ylabel={Packet Delivery Ratio (\%)},
+    ymin=0, ymax=115,
+    symbolic x coords={Mild, Moderate, Severe},
+    xtick=data,
+    legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, font=\scriptsize},
+    nodes near coords,
+    every node near coord/.append style={font=\tiny},
+    grid=major,
+    grid style={dashed, gray!30}
+]
+\addplot[fill=red!55!white] coordinates {(Mild,84.8) (Moderate,59.2) (Severe,34.8)};
+\addplot[fill=blue!60!white] coordinates {(Mild,100.0) (Moderate,100.0) (Severe,98.8)};
+\legend{No-ARQ PDR, Authenticated Hop-ARQ PDR}
+\end{axis}
+\end{tikzpicture}
+\caption{4-hop PDR recovery across Gilbert-Elliott burst fades and IEEE 802.15.4 CSMA/CA collisions (250 packets, 4 workers, FP quarantines = 0).}
+\label{fig:wireless_pdr}
+\end{figure}
 
-Table~\ref{tab:wireless} demonstrates that Hop-Link ARQ restores 98.8\%--100.0\% PDR across severe Gilbert-Elliott fades and CSMA/CA collisions while \texttt{BoundedDedupCache} suppresses 48--173 duplicate retries pre-AEAD with zero false-positive quarantines. Under combined moderate wireless fade, 4\% collision, 8\% ACK loss, Relay~4 tampering, 35\% replay storm, 25\% spoofed Hop-ACKs, and 20 forged quarantine notices (300 packets, \texttt{LOOPBACK\_UDP}), the cluster quarantined Relay~4 (FP=0), rejected 20/20 forged notices, blocked 321 spoofed ACKs and 554 pre-AEAD replays, and delivered 297/300 (99.0\%) packets (P50 3,859.2~$\mu$s, P99 39,139.3~$\mu$s).
+In a combined 300-packet \texttt{LOOPBACK\_UDP} stress run (\texttt{AES\_256\_GCM}, Gilbert-Elliott $p_{GB}=0.06$, $\text{loss}_B=0.35$, 4\% CSMA collision, 8\% ACK loss, Relay~4 tampering, 35\% replay storm, 25\% spoofed Hop-ACKs, and 20 forged quarantine notices), the daemon cluster quarantined Relay~4 (FP=0), verified 6 signed quarantine notices, rejected 20/20 forged notices, blocked 321 spoofed ACKs and 554 pre-AEAD replays, executed 235 Hop-ARQ retries, and delivered \textbf{297/300 (99.0\%)} packets (P50 3,859.2~$\mu$s, P99 39,139.3~$\mu$s).
+
+\subsection{Key-Evolving Epochs, Dispersion, and Revocation}
+Table~\ref{tab:epochs} and Table~\ref{tab:dispersion} report OpenSSL~C key-evolution latencies and 20-trial quantile dispersion statistics. Symmetric HKDF epoch steps complete in 5.97--8.83~$\mu$s (over 113k~ops/s), whereas X25519 PCS ratchets take 61.12--62.59~$\mu$s (ECDH only) and 104.80--114.01~$\mu$s with fresh ephemeral key generation. At 1,024~B, \texttt{AES\_256\_GCM} exhibits tight dispersion (CV=0.007, P99/P50=1.02x). Group rekey distribution scales linearly at $\approx 61$--$63~\mu$s per active member envelope, from 536.37~$\mu$s ($N=8$) to 3,985.02~$\mu$s ($N=64$) and 8,095.92~$\mu$s ($N=128$, CV=0.020, P99/P50=1.05x).
 
 \begin{table}[htbp]
 \caption{Key-Evolution Microbenchmarks \& Group Rekey Scaling}
@@ -118,6 +464,7 @@ Symmetric HKDF Epoch Step & 8.83 & 113,207.9 ops/s \\
 X25519 PCS Ratchet (ECDH) & 61.12 & 16,360.1 ops/s \\
 X25519 PCS Ratchet (w/ Keygen) & 114.01 & 8,771.2 ops/s \\
 \texttt{EpochRekeyCodec} Sign / Verify & 46.38 / 112.85 & 116 B frame \\
+\texttt{NodeRevocationCodec} Verify & 109.29 & 92 B frame \\
 \texttt{GroupRekey} ($N=8$, 7 active) & 536.37 & 61.42 $\mu$s/node \\
 \texttt{GroupRekey} ($N=16$, 15 active) & 1,020.54 & 61.51 $\mu$s/node \\
 \texttt{GroupRekey} ($N=32$, 31 active) & 2,008.94 & 60.97 $\mu$s/node \\
@@ -128,8 +475,6 @@ X25519 PCS Ratchet (w/ Keygen) & 114.01 & 8,771.2 ops/s \\
 \label{tab:epochs}
 \end{center}
 \end{table}
-
-Table~\ref{tab:epochs} reports key-evolution overhead on OpenSSL C. In \texttt{EpochCompromiseAuditHarness} (200 frames/epoch), \texttt{validate\_x25519\_public\_bytes} rejected 14/14 RFC~7748 torsion vectors, purged Epoch~1 frames remained protected under Epoch~2 capture (200/200 blocked, FS), symmetric Epoch~3 exposure (200/200) healed completely after an X25519 PCS ratchet at Epoch~4 (200/200 blocked), and revoking Relay~4 dropped 20/20 post-revocation frames pre-AEAD. In live 450-packet multi-epoch daemon rotation (Epochs $1\to2\to3$, mid-flight Relay~4 revocation), both \texttt{AF\_UNIX\_DGRAM} and \texttt{LOOPBACK\_UDP} sustained 100.0\% (450/450) delivery (352.4 and 343.8~fps on \texttt{AES\_256\_GCM}; 318.8 and 321.4~fps on \texttt{ChaCha20-Poly1305}) while rejecting 40/40 forged control notices, 50/50 stale-epoch replays, and 30/30 post-revocation probes.
 
 \begin{table}[htbp]
 \caption{20-Trial Quantile Dispersion \& 95\% Student-$t$ Confidence Intervals}
@@ -153,6 +498,34 @@ X25519 PCS (w/ Keygen) & 104.80 [103.12, 106.48] & 103.27 (3.15) & 114.01 & 0.03
 \end{center}
 \end{table}
 
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth,
+    height=4.8cm,
+    xlabel={Mesh Group Size ($N$ members, 1 revoked)},
+    ylabel={Group Rekey Latency ($\mu$s)},
+    xtick={8,16,32,64,128},
+    ymin=0, ymax=9200,
+    legend style={at={(0.03,0.97)}, anchor=north west, font=\scriptsize},
+    grid=major,
+    grid style={dashed, gray!30}
+]
+\addplot[color=blue, mark=*, thick] coordinates {(8,536.37) (16,1042.58) (32,2008.94) (64,3985.02) (128,8095.92)};
+\legend{Mean Rekey Wrapping Time ($\approx 63~\mu$s/node)}
+\end{axis}
+\end{tikzpicture}
+\caption{Linear $O(N-R)$ scaling of revocation-aware \texttt{GroupRekeyDistributor} X25519+ChaCha20-Poly1305 key wrapping from $N=8$ to $N=128$ members.}
+\label{fig:rekey_scaling}
+\end{figure}
+
+In the compromise audit (200 frames/epoch), torsion validation rejected 14/14 RFC~7748 low-order vectors, purged Epoch~1 frames remained protected under Epoch~2 capture (200/200 blocked, FS), symmetric-only Epoch~3 traffic was exposed (200/200), and a single X25519 PCS ratchet healed Epoch~4 completely (200/200 blocked). Revoking Relay~4 excluded it from Epoch~5 envelopes and dropped 20/20 post-revocation frames pre-AEAD. In live 450-packet multi-epoch daemon rotation (Epochs $1\to2\to3$, ARQ enabled, mid-flight Relay~4 revocation), both \texttt{AF\_UNIX\_DGRAM} and \texttt{LOOPBACK\_UDP} sustained \textbf{100.0\% (450/450)} delivery (352.4 and 343.8~fps on \texttt{AES\_256\_GCM}; 318.8 and 321.4~fps on \texttt{ChaCha20-Poly1305}) while rejecting 40/40 forged control notices, 50/50 stale-epoch replays, and 30/30 post-revocation probes.
+
+\subsection{Multi-Topology Scaling (16--128 Nodes) and Lock Contention}
+\label{sec:eval_scale}
+Table~\ref{tab:scale} and Figure~\ref{fig:scale_rekey} evaluate 16-to-128 node meshes across 2D grid, small-world~\cite{watts1998collective}, and random geometric~\cite{penrose2003random} topologies under 30\% replay injection (45 replays) and penultimate-relay tampering (150 packets, \texttt{AES\_256\_GCM}, 256~B).
+
 \begin{table}[htbp]
 \caption{16--128 Node Multi-Topology Scale Sweep (150 Pkts, 30\% Replay + Tamper)}
 \begin{center}
@@ -162,12 +535,15 @@ X25519 PCS (w/ Keygen) & 104.80 [103.12, 106.48] & 103.27 (3.15) & 114.01 & 0.03
 \textbf{Topology ($N$)} & \textbf{Hops} & \textbf{Setup (ms)} & \textbf{Throughput (fps)} & \textbf{P50 / P99 ($\mu$s)} & \textbf{PDR} \\
 \midrule
 \texttt{grid\_2d} (16) & 3$\to$5 & 5.0 & 13,901.6 & 74.7 / 93.9 & 98.0\% \\
+\texttt{grid\_2d} (32) & 7$\to$7 & 10.4 & 10,055.6 & 104.1 / 118.7 & 98.0\% \\
 \texttt{grid\_2d} (64) & 7$\to$9 & 22.1 & 7,208.5 & 139.4 / 153.3 & 98.0\% \\
 \texttt{grid\_2d} (128) & 15$\to$15 & 45.1 & 4,221.1 & 234.8 / 247.4 & 98.0\% \\
 \texttt{small\_world} (16) & 3$\to$3 & 6.0 & 19,402.5 & 51.6 / 61.6 & 98.0\% \\
+\texttt{small\_world} (32) & 4$\to$4 & 11.6 & 13,704.5 & 71.0 / 79.6 & 98.0\% \\
 \texttt{small\_world} (64) & 6$\to$6 & 22.7 & 8,713.1 & 108.8 / 119.6 & 98.0\% \\
 \texttt{small\_world} (128) & 8$\to$8 & 45.6 & 5,561.7 & 161.5 / 174.2 & 98.0\% \\
 \texttt{rand\_geom} (16) & 3$\to$3 & 10.2 & 17,938.1 & 54.3 / 64.0 & 98.0\% \\
+\texttt{rand\_geom} (32) & 4$\to$4 & 26.7 & 11,765.3 & 79.0 / 90.7 & 98.0\% \\
 \texttt{rand\_geom} (64) & 5$\to$5 & 64.4 & 6,816.1 & 124.5 / 137.6 & 98.0\% \\
 \texttt{rand\_geom} (128) & 10$\to$10 & 103.9 & 3,722.9 & 229.2 / 259.3 & 98.0\% \\
 \bottomrule
@@ -177,10 +553,49 @@ X25519 PCS (w/ Keygen) & 104.80 [103.12, 106.48] & 103.27 (3.15) & 114.01 & 0.03
 \end{center}
 \end{table}
 
-Tables~\ref{tab:dispersion} and~\ref{tab:scale} summarize 20-trial dispersion and 16-to-128 node scaling across 2D grid, small-world~\cite{watts1998collective}, and random geometric~\cite{penrose2003random} topologies. Across all 12 topology-scale pairs, self-healing quarantine recovers 98.0\% (147/150) delivery and blocks 45/45 replays pre-AEAD with P99/P50 ratios below 1.26x. At $N=128$, chordal shortcuts keep \texttt{small\_world} paths to 8 hops versus 15 hops in \texttt{grid\_2d}, yielding 31.8\% higher forwarding throughput (5,561.7 vs.\ 4,221.1~fps). Under 16-flow concurrent thread contention on a 32-node grid (1,600 valid frames + 320 replays), all worker counts $w \in \{1..16\}$ preserve 100\% valid delivery and 320/320 replay rejection, while shared \texttt{RLock} contention lifts P99/P50 from 2.30x at $w=1$ (9,705.7~fps, P99 226.5~$\mu$s) to 57.79x at $w=16$ (4,002.2~fps, P99 9,815.7~$\mu$s), motivating per-daemon event-loop isolation. Finally, \texttt{MeshSecurityProofAuditor} verifies 8/8 invariants across 372 deterministic trials.
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth,
+    height=5.2cm,
+    xlabel={Mesh Size ($N$ nodes)},
+    ylabel={Forwarding Throughput (fps)},
+    xtick={16,32,64,128},
+    ymin=0, ymax=22000,
+    legend style={at={(0.98,0.98)}, anchor=north east, font=\scriptsize},
+    grid=major,
+    grid style={dashed, gray!30}
+]
+\addplot[color=blue, mark=square*, thick] coordinates {(16,13901.6) (32,10055.6) (64,7208.5) (128,4221.1)};
+\addplot[color=green!60!black, mark=triangle*, thick] coordinates {(16,19402.5) (32,13704.5) (64,8713.1) (128,5561.7)};
+\addplot[color=orange!85!black, mark=*, thick] coordinates {(16,17938.1) (32,11765.3) (64,6816.1) (128,3722.9)};
+\legend{\texttt{grid\_2d}, \texttt{small\_world}, \texttt{random\_geometric}}
+\end{axis}
+\end{tikzpicture}
+\caption{Multi-topology forwarding throughput scaling from $N=16$ to $N=128$ nodes under 30\% Hop-1 replay storms and relay tampering (all configurations sustain 98.0\% PDR and 45/45 pre-AEAD replay drops).}
+\label{fig:scale_rekey}
+\end{figure}
+
+\textbf{Root-Cause Analysis:} Every topology-scale pair achieves \textbf{98.0\% (147/150)} delivery (losing only the initial 3 tampered frames needed to cross $\theta=3$) and blocks 45/45 replays pre-AEAD with P99/P50 ratios below 1.26x. Throughput scales inversely with path hop count $H$: at $N=128$, chordal shortcuts cap \texttt{small\_world} paths at 8 hops versus 15 hops in \texttt{grid\_2d}, yielding \textbf{31.8\%} higher throughput (5,561.7 vs.\ 4,221.1~fps). Meanwhile, \texttt{random\_geometric} setup takes 103.9~ms at $N=128$ (versus 45.1~ms for \texttt{grid\_2d}) due to $O(E)$ pairwise X25519 link-key derivations across denser neighborhoods (787 edges vs.\ 285).
+
+In a 16-flow concurrent thread-contention sweep on a 32-node grid (1,600 valid frames + 320 replays), all worker counts $w \in \{1, 2, 4, 8, 16\}$ preserve 1,600/1,600 valid deliveries and 320/320 pre-AEAD replay drops. However, shared \texttt{RLock} and CPython GIL contention shifts P99/P50 tail amplification from 2.30x at $w=1$ (9,705.7~fps, P99 226.5~$\mu$s) to 44.00x--105.75x at $w=2..8$ and 57.79x at $w=16$ (4,002.2~fps, P99 9,815.7~$\mu$s). This root cause directly motivates per-daemon event-loop sharding rather than multi-threaded access to a single shared node state object.
+
+\section{Discussion, Deployment, and Limitations}
+
+\subsection{Real-World Deployment Mapping}
+On IEEE 802.15.4 hardware (127-byte MTU), a 64-byte CryptoGuard header leaves up to 63 bytes per unfragmented frame for compact CBOR/CoAP sensor readings, or pairs with 6LoWPAN fragmentation~\cite{hui2011compression} for larger payloads. The 38-byte \texttt{HopAckFrame}, 84-byte \texttt{QuarantineNotice}, and 92-byte \texttt{NodeRevocationNotice} each fit inside a single 802.15.4 frame. For constrained MCUs without AES-NI, \texttt{AES-128-CCM} aligns with existing 802.15.4 radio co-processors, while \texttt{ChaCha20-Poly1305} provides constant-time software performance. Because Hop-1 deduplication and stateless cookies reject floods before E2E AEAD or Ed25519, battery-powered relays avoid wasted radio transmissions and asymmetric signature cycles.
+
+\subsection{Limitations and Threats to Validity}
+Three limitations bound our current evaluation:
+\begin{enumerate}
+    \item \textbf{Single-Host IPC Emulation:} Our multi-hop daemons communicate over Linux \texttt{AF\_UNIX} and \texttt{127.0.0.1} UDP sockets with synthetic Gilbert-Elliott and CSMA/CA models rather than physical 2.4~GHz IEEE 802.15.4 transceivers; real RF interference and clock drift may alter exact ARQ timeout tuning.
+    \item \textbf{Linear Group Rekey Scaling:} \texttt{GroupRekeyDistributor} issues $O(N-R)$ per-member X25519 envelopes (8.10~ms at $N=128$ on x86\_64). For meshes scaling beyond several hundred nodes, hierarchical tree-based rekeying (as in MLS~\cite{barnes2023mls}) would reduce coordinator work to $O(\log N)$.
+    \item \textbf{Property-Based vs.\ Machine-Checked Proofs:} Our 8-invariant suite executes 372 deterministic property trials over the live Python/OpenSSL state machine rather than a mechanized symbolic proof in Tamarin or ProVerif.
+\end{enumerate}
 
 \section{Conclusion}
-Separating immutable E2E AEAD headers from per-hop \texttt{HMAC-SHA256} routing tags eliminates relay payload exposure and hop/TTL tampering simultaneously. Combining Hop-1 $O(1)$ deduplication, stateless cookie Sybil filtering, authenticated Hop-Link ARQ, Ed25519-signed relay quarantine, and X25519 key-evolving epochs with monotonic Node Revocation Lists cuts multi-hop replay CPU by 67.0\%--67.9\%, eliminates 85\% of forged Ed25519 verifications, sustains 98.8\%--100.0\% delivery across severe wireless fades, scales cleanly to 128-node meshes at 98.0\% self-healing PDR, and verifies 8/8 formal protocol invariants across 372 property trials.
+Separating immutable 22-byte E2E AEAD headers from 10-byte mutable per-hop routing fields protected by X25519-derived \texttt{HMAC-SHA256} tags prevents intermediate payload exposure and hop/TTL tampering simultaneously. Combining Hop-1 $O(1)$ deduplication, stateless HMAC cookie Sybil filtering, authenticated 38-byte Hop-Link ARQ, Ed25519-signed relay quarantine, and X25519 key-evolving epochs with monotonic Node Revocation Lists cuts multi-hop replay CPU by 67.0\%--67.9\%, eliminates 85.0\% of forged Ed25519 verifications, restores 98.8\%--100.0\% PDR across severe Gilbert-Elliott fades and CSMA/CA collisions with zero false-positive quarantines, scales to 128-node meshes at 98.0\% self-healing PDR, and passes 8/8 security invariants across 372 automated property trials.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}
