@@ -1,5 +1,7 @@
 # Mesh-IoT-CryptoGuard: Dual-Layer Authenticated Routing, Sybil Admission Control & Self-Healing Defense
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25630163.svg)](https://doi.org/10.5281/zenodo.25630163)
+
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Python: 3.10+](https://img.shields.io/badge/Python-3.10%2B-brightgreen.svg)](https://www.python.org/)
 [![Tests: 26 Passing](https://img.shields.io/badge/Tests-26_Passing-success.svg)](tests/)
