@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dual-Layer Authenticated Routing, Sybil Admission Control, and Self-Healing Defense for Encrypted IoT Mesh Networks</title>
+  <meta name="description" content="Low-power IoT mesh networks rely on intermediate nodes to forward datagrams across multiple wireless hops. Single-layer link encryption exposes end-to-end payloads to compromised relays, while pure end-to-end encryption leaves hop-count and time-to-live (TTL) fields unauthenticated, enabling sinkhol">
+  <meta name="citation_title" content="Dual-Layer Authenticated Routing, Sybil Admission Control, and Self-Healing Defense for Encrypted IoT Mesh Networks">
+  <meta name="citation_author" content="Tondro, Raman">
+  <meta name="citation_publication_date" content="2026/12/13">
+  <meta name="citation_pdf_url" content="https://raw.githubusercontent.com/RMNO21/mesh-iot-cryptoguard/main/paper/paper.pdf">
+  <meta name="citation_keywords" content="IoT Mesh Security; AEAD; ChaCha20-Poly1305; AES-CCM; X25519; Ed25519; Forward Secrecy; Post-Compromise Security; Node Revocation; Sybil Defense">
+  <style>
+    body {
+      font-family: Georgia, "Times New Roman", serif;
+      max-width: 780px;
+      margin: 2.5rem auto;
+      padding: 0 1.25rem;
+      line-height: 1.62;
+      color: #1f2328;
+      background: #ffffff;
+    }
+    h1 { font-size: 1.6rem; line-height: 1.3; margin-bottom: 0.4rem; }
+    .meta { color: #57606a; font-size: 0.95rem; margin-bottom: 1.5rem; }
+    .links a {
+      display: inline-block;
+      margin-right: 0.75rem;
+      margin-bottom: 0.5rem;
+      padding: 0.35rem 0.75rem;
+      border: 1px solid #d0d7de;
+      border-radius: 4px;
+      color: #0969da;
+      text-decoration: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 0.88rem;
+    }
+    .links a:hover { background: #f6f8fa; }
+    h2 { font-size: 1.15rem; margin-top: 1.8rem; border-bottom: 1px solid #eaeef2; padding-bottom: 0.25rem; }
+    pre {
+      background: #f6f8fa;
+      border: 1px solid #d0d7de;
+      border-radius: 4px;
+      padding: 0.85rem;
+      overflow-x: auto;
+      font-size: 0.84rem;
+      line-height: 1.45;
+    }
+    footer { margin-top: 2.5rem; font-size: 0.85rem; color: #57606a; border-top: 1px solid #eaeef2; padding-top: 0.75rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Dual-Layer Authenticated Routing, Sybil Admission Control, and Self-Healing Defense for Encrypted IoT Mesh Networks</h1>
+    <p class="meta">Raman Tondro &middot; Version 1.0.0 &middot; 2026-12-13 &middot; Apache-2.0 License</p>
+    <div class="links">
+      <a href="https://raw.githubusercontent.com/RMNO21/mesh-iot-cryptoguard/main/paper/paper.pdf">PDF Preprint</a>
+      <a href="https://github.com/RMNO21/mesh-iot-cryptoguard">Source Code &amp; Benchmarks</a>
+      <a href="https://github.com/RMNO21/mesh-iot-cryptoguard/releases/tag/v1.0.0">Release v1.0.0</a>
+    </div>
+  </header>
+
+  <section>
+    <h2>Abstract</h2>
+    <p>Low-power IoT mesh networks rely on intermediate nodes to forward datagrams across multiple wireless hops. Single-layer link encryption exposes end-to-end payloads to compromised relays, while pure end-to-end encryption leaves hop-count and time-to-live (TTL) fields unauthenticated, enabling sinkhole rank downgrades, forwarding loops, multi-hop replay storms, and Ed25519 Sybil join floods. Static epoch secrets also fail to bound key-compromise exposure or exclude revoked devices. We present Mesh-IoT-CryptoGuard, pairing end-to-end AEAD (AES-128-CCM, AES-256-GCM, ChaCha20-Poly1305) with X25519-derived HMAC-SHA256 Hop-Link MACs, an O(1) pre-AEAD loop deduplication cache, stateless HMAC cookie Sybil filtering, authenticated Hop-Link ARQ, Ed25519-signed relay quarantine propagation, and key-evolving X25519 mesh epochs with monotonic Node Revocation Lists (NRLs). On a 16-core Intel Core Ultra 9 285H (Linux 7.0.0-44-generic, OpenSSL C) with isolated AF_UNIX SOCK_DGRAM and 127.0.0.1 UDP selector daemons, 20-trial sweeps at 1,024 B seal in 7.10 μs (AES-256-GCM, 95% CI [7.07, 7.12] μs, 137.6 MiB/s), 7.96 μs (ChaCha20-Poly1305, 122.7 MiB/s), and 8.40 μs (AES-128-CCM, 116.3 MiB/s). Under a 5,000-frame, 4-hop 80% replay storm, Hop-1 deduplication blocks 4,000/4,000 replays and cuts mesh CPU time by 67.0%-67.9%, while stateless cookie admission eliminates 85.0% of forged Ed25519 checks. Across Gilbert-Elliott burst fades and IEEE 802.15.4 CSMA/CA collisions, authenticated Hop-Link ARQ raises 4-hop Packet Delivery Ratio (PDR) from 59.2% to 100.0% under moderate fade and from 34.8% to 98.8% under severe fade with zero false-positive quarantines. Across 16-to-128 node 2D grid, small-world, and random geometric meshes under 30% replay injection and relay tampering, the defense sustains 98.0% self-healing PDR (3,722.9 to 19,402.5 fps), blocks 100% of replays pre-AEAD, and passes 8/8 security invariants across 372 automated property trials.</p>
+    <p><strong>Keywords:</strong> IoT Mesh Security, AEAD, ChaCha20-Poly1305, AES-CCM, X25519, Ed25519, Forward Secrecy, Post-Compromise Security, Node Revocation, Sybil Defense</p>
+  </section>
+
+  <section>
+    <h2>BibTeX Citation</h2>
+    <pre>@misc{tondro2026mesh,
+  author = {Tondro, Raman},
+  title = {Dual-Layer Authenticated Routing, Sybil Admission Control, and Self-Healing Defense for Encrypted IoT Mesh Networks},
+  year = {2026},
+  note = {Preprint, version 1.0.0},
+  url = {https://github.com/RMNO21/mesh-iot-cryptoguard}
+}</pre>
+  </section>
+
+  <footer>
+    <p>Contact: <a href="mailto:tondroraman83@gmail.com">tondroraman83@gmail.com</a> &middot; <a href="https://github.com/RMNO21">github.com/RMNO21</a></p>
+  </footer>
+</body>
+</html>
